@@ -9,6 +9,12 @@ Text Compare menyediakan dua editor teks/kode dengan perbandingan langsung. Alur
 - Kedua editor dapat diedit; diff diperbarui otomatis. Tombol sebelumnya/berikutnya menavigasi blok perbedaan. Tersedia cari/ganti, bungkus baris, tampilkan whitespace, dan abaikan spasi tepi.
 - Batas setiap berkas adalah 4 MB dan setiap editor 2 juta karakter. Format biner seperti PDF, gambar, arsip, dan dokumen Office ditolak.
 
+## Fullscreen dan zoom
+
+Pilih **Fullscreen** untuk memenuhi layar dengan workspace compare. Pilih **Keluar** atau tekan `Esc` untuk kembali. Editor, isi berkas, dan sesi tetap tersedia selama berpindah tampilan; dialog simpan/tutup juga dapat digunakan saat fullscreen.
+
+Gunakan `Ctrl` + scroll mouse atau gestur pinch pada touchpad di area compare untuk memperbesar/memperkecil teks. Kedua editor dan hasil filter memakai ukuran yang sama. Tombol **−** dan **+** menyediakan alternatif; klik persentase zoom untuk kembali ke **100%**. Ukuran teks dibatasi 8–32 px dan dimulai dari 12 px. Scroll biasa tetap menggulir dokumen.
+
 ## Menyalin dan menyamakan urutan
 
 Panah kiri/kanan berada tepat pada baris perbedaan. Salin mengganti baris pasangan pada posisi alignment tersebut. Bila sisi tujuan tidak memiliki pasangan baris, teks dimasukkan pada celah yang sesuai; menyalin dari celah kosong menghapus pasangan baris tujuan. Gunakan `Ctrl+Z` di editor tujuan untuk membatalkan.

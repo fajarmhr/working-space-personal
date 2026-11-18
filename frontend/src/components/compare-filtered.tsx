@@ -9,7 +9,6 @@ import {
 import type { CompareFilter, CompareSide } from '../lib/compare-storage'
 import { normalizeForEditor } from '../lib/text-compare'
 
-const ROW_HEIGHT = 24
 const OVERSCAN = 8
 const MAX_SCROLL_HEIGHT = 8_000_000
 const labels = { different: 'Berbeda', same: 'Sama', moved: 'Berpindah' }
@@ -22,6 +21,8 @@ export function CompareFiltered({
   filter,
   pending,
   ignoreSpace = false,
+  fontSize,
+  lineHeight,
   copy,
   reconcile,
   onEdit,
@@ -33,6 +34,8 @@ export function CompareFiltered({
   filter: Exclude<CompareFilter, 'all'>
   pending: boolean
   ignoreSpace?: boolean
+  fontSize: number
+  lineHeight: number
   copy: (from: CompareSide, index: number, offset: number) => void
   reconcile: (from: CompareSide, move: MovedBlock) => void
   /** Receives a one-based line number in the full document. */
@@ -55,6 +58,13 @@ export function CompareFiltered({
     [leftText, rightText, changes, filter, moves, pending, ignoreSpace],
   )
   const movesById = useMemo(() => new Map(moves.map((move) => [move.id, move])), [moves])
+  const numberFontSize = Math.max(9, fontSize * 0.83)
+  const numberWidth = Math.max(
+    44,
+    Math.ceil(
+      String(Math.max(lines.left.length, lines.right.length)).length * numberFontSize * 0.65 + 16,
+    ),
+  )
   const width = useMemo(() => {
     let longest = 0
     for (const row of rows)
@@ -67,8 +77,8 @@ export function CompareFiltered({
           longest = Math.max(longest, columns)
         }
       }
-    return Math.max(720, (longest * 7.5 + 128) * 2)
-  }, [rows, lines])
+    return Math.max(720, (longest * fontSize * 0.625 + numberWidth + 84) * 2)
+  }, [rows, lines, fontSize, numberWidth])
 
   useEffect(() => {
     const node = container.current
@@ -84,7 +94,7 @@ export function CompareFiltered({
     setScrollTop(0)
   }, [filter])
 
-  const logicalHeight = rows.length * ROW_HEIGHT
+  const logicalHeight = rows.length * lineHeight
   const physicalHeight = Math.min(logicalHeight, MAX_SCROLL_HEIGHT)
   // Scale exceptionally large projections to stay below browser canvas limits.
   const scale =
@@ -92,8 +102,8 @@ export function CompareFiltered({
       ? (logicalHeight - height) / (physicalHeight - height)
       : 1
   const logicalTop = scrollTop * scale
-  const first = Math.max(0, Math.floor(logicalTop / ROW_HEIGHT) - OVERSCAN)
-  const last = Math.min(rows.length, Math.ceil((logicalTop + height) / ROW_HEIGHT) + OVERSCAN)
+  const first = Math.max(0, Math.floor(logicalTop / lineHeight) - OVERSCAN)
+  const last = Math.min(rows.length, Math.ceil((logicalTop + height) / lineHeight) + OVERSCAN)
   useLayoutEffect(() => {
     if (!pending && container.current) {
       const position = Math.min(lastScroll.current, Math.max(0, physicalHeight - height))
@@ -147,18 +157,20 @@ export function CompareFiltered({
     return (
       <div
         role="cell"
+        style={{ height: lineHeight }}
         className={`flex h-6 min-w-0 items-center ${side === 'left' ? 'border-r border-border' : ''} ${move ? 'bg-amber-500/10' : row.changed ? (side === 'left' ? 'bg-danger/5' : 'bg-accent-soft/70') : ''}`}
       >
         {side === 'right' && actions}
         <span
-          className="w-11 shrink-0 select-none px-2 text-right text-[10px] text-muted-foreground"
+          className="shrink-0 select-none px-2 text-right text-muted-foreground"
           aria-label={index === null ? undefined : `Baris ${lineLabel}`}
+          style={{ fontSize: numberFontSize, width: numberWidth }}
         >
           {index === null ? '' : lineLabel}
         </span>
         <span
           className="min-w-0 flex-1 whitespace-pre pr-2 text-[12px] leading-6"
-          style={{ tabSize: 4 }}
+          style={{ tabSize: 4, fontSize, lineHeight: `${lineHeight}px` }}
         >
           {index === null ? '' : lines[side][index]}
         </span>
@@ -173,7 +185,7 @@ export function CompareFiltered({
       role="region"
       aria-label={`Hasil filter ${labels[filter]}`}
       aria-busy={pending}
-      className="relative h-[clamp(440px,62dvh,860px)] overflow-auto bg-surface font-mono"
+      className="compare-editor-surface relative h-[clamp(440px,62dvh,860px)] overflow-auto bg-surface font-mono"
       onScroll={(event) => {
         const position = event.currentTarget.scrollTop
         setScrollTop(position)
@@ -204,8 +216,8 @@ export function CompareFiltered({
               aria-rowindex={first + offset + 1}
               className="absolute left-0 grid w-full grid-cols-2"
               style={{
-                height: ROW_HEIGHT,
-                top: scrollTop + (first + offset) * ROW_HEIGHT - logicalTop,
+                height: lineHeight,
+                top: scrollTop + (first + offset) * lineHeight - logicalTop,
               }}
             >
               {cell(row, 'left')}

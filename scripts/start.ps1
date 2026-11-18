@@ -1,10 +1,7 @@
 param([switch]$NoBrowser, [int]$Port = 8000)
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'refresh.ps1')
 Set-Location -LiteralPath $script:RuangRoot
-$python = Get-RuangPython
-if (-not (Test-Path -LiteralPath (Join-Path $script:RuangRoot 'frontend\dist\index.html'))) {
-    throw 'Frontend belum dibuild. Jalankan setup.cmd terlebih dahulu.'
-}
 $env:RUANG_DEBUG = '0'
 if ($Port -lt 1 -or $Port -gt 65535) { throw 'Port harus berada di antara 1 dan 65535.' }
 $portProbe = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
@@ -15,6 +12,8 @@ try {
 } finally {
     $portProbe.Stop()
 }
+Update-RuangInstallation
+$python = Get-RuangPython
 Invoke-RuangNative -Executable $python -Arguments @('backend/manage.py', 'migrate', '--noinput')
 $dataDirectory = if ($env:RUANG_DATA_DIR) { $env:RUANG_DATA_DIR } else { Join-Path $script:RuangRoot 'data' }
 $logDirectory = Join-Path $dataDirectory 'logs'

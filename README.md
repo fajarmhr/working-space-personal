@@ -10,15 +10,19 @@ Klik dua kali **`start.cmd`**, atau dari PowerShell:
 .\start.cmd
 ```
 
-Workspace tersedia di **http://127.0.0.1:8000**. Tutup server dengan `Ctrl+C`. Runtime dan dependensi di komputer ini sudah disiapkan.
+Workspace tersedia di **http://127.0.0.1:8000**. Tutup server dengan `Ctrl+C`.
 
-Jika proyek baru disalin atau dependensi perlu dipasang ulang:
+Pada laptop baru atau folder instalasi baru, pasang [uv](https://docs.astral.sh/uv/getting-started/installation/) lalu jalankan setup satu kali:
 
 ```powershell
 .\setup.cmd
 ```
 
 Setup membutuhkan internet dan [uv](https://docs.astral.sh/uv/getting-started/installation/). Script mengambil Node 26 LTS dari situs resmi, memeriksa SHA-256 arsip, menyiapkan Python 3.14 serta pnpm lokal, memasang dependensi dari lockfile, menjalankan migrasi, dan membangun frontend. Instalasi Node/Python sistem tidak diubah. `setup.cmd -SkipBuild` melewati build frontend.
+
+Setelah setup awal, cukup gunakan **`start.cmd`**, termasuk sesudah memperbarui source dari Git atau menyalin versi baru ke folder instalasi yang sama. Startup memeriksa isi source dan lockfile: dependensi dipasang ulang hanya jika berubah atau belum tersedia, frontend dibangun ulang jika source/build berubah atau hasil build hilang, lalu migrasi database dijalankan sebelum server dibuka. Startup biasa tanpa perubahan tidak mengunduh dependensi atau membangun ulang frontend. Pembaruan dependensi/model OCR dapat membutuhkan internet; kegagalan pembaruan menghentikan startup agar versi lama tidak tersaji sebagai versi terbaru.
+
+`start.cmd` menyiapkan perubahan yang sudah ada di folder ini; pengambilan source terbaru tetap melalui unduhan atau `git pull`. Saat memperbarui folder yang sama, pertahankan `data/` dan `.runtime/`. Runtime serta dependensi hasil setup tidak ikut repository/ZIP source, sehingga laptop/folder instalasi baru tetap memerlukan setup awal.
 
 ## Tools yang tersedia
 

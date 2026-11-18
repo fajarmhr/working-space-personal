@@ -19,6 +19,9 @@ import {
   Trash,
   WarningCircle,
   X,
+  CornersOut,
+  CornersIn,
+  Minus,
 } from '@phosphor-icons/react'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
@@ -27,6 +30,7 @@ import type { CompareFileHandle, CompareFilter } from '../lib/compare-storage'
 import { CompareGutter } from './compare-gutter'
 import { CompareFiltered } from './compare-filtered'
 import { useTextCompare, type Side } from './use-text-compare'
+import { useCompareViewport } from './use-compare-viewport'
 
 const sideLabel = (side: Side) => (side === 'left' ? 'kiri' : 'kanan')
 const filters: { value: CompareFilter; label: string }[] = [
@@ -38,6 +42,7 @@ const filters: { value: CompareFilter; label: string }[] = [
 
 export default function TextCompare({ onActivity }: { onActivity: (action: string) => void }) {
   const work = useTextCompare(onActivity)
+  const viewport = useCompareViewport(work.editorRef.current)
   const { panes, diff, options, ready } = work
   const inputs = { left: useRef<HTMLInputElement>(null), right: useRef<HTMLInputElement>(null) }
   const [dragging, setDragging] = useState<Side | 'both' | null>(null)
@@ -89,7 +94,8 @@ export default function TextCompare({ onActivity }: { onActivity: (action: strin
 
   return (
     <section
-      className="min-w-0"
+      ref={viewport.section}
+      className="compare-workbench min-w-0 bg-surface"
       aria-label="Perbandingan teks langsung"
       onDragOver={(event) => drag(event)}
       onDrop={(event) => void drop(event)}
@@ -102,6 +108,52 @@ export default function TextCompare({ onActivity }: { onActivity: (action: strin
           <div className="flex items-center gap-2 text-xs font-medium">
             <GitDiff size={18} className="text-primary" />
             Text Compare
+          </div>
+          <div
+            className="flex flex-wrap items-center gap-1"
+            role="group"
+            aria-label="Tampilan editor"
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Zoom out editor"
+              title="Perkecil teks (Ctrl + scroll / pinch)"
+              disabled={viewport.fontSize <= 8}
+              onClick={viewport.zoomOut}
+            >
+              <Minus size={14} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Reset zoom editor"
+              title="Kembalikan zoom ke 100%"
+              className="min-w-14 font-mono"
+              onClick={viewport.resetZoom}
+            >
+              {viewport.percent}%
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Zoom in editor"
+              title="Perbesar teks (Ctrl + scroll / pinch)"
+              disabled={viewport.fontSize >= 32}
+              onClick={viewport.zoomIn}
+            >
+              <Plus size={14} />
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              aria-label={viewport.fullscreen ? 'Keluar fullscreen' : 'Fullscreen compare'}
+              title={viewport.fullscreen ? 'Keluar fullscreen (Esc)' : 'Buka compare layar penuh'}
+              onClick={() => void viewport.toggleFullscreen()}
+            >
+              {viewport.fullscreen ? <CornersIn size={15} /> : <CornersOut size={15} />}
+              {viewport.fullscreen ? 'Keluar' : 'Fullscreen'}
+            </Button>
           </div>
           <p
             role="status"
@@ -253,8 +305,13 @@ export default function TextCompare({ onActivity }: { onActivity: (action: strin
           </p>
         )}
       </div>
-      <div className="overflow-x-auto">
-        <div className="min-w-[720px]">
+      {viewport.error && (
+        <p role="alert" className="px-4 py-2 text-xs text-danger">
+          {viewport.error}
+        </p>
+      )}
+      <div className="compare-workspace overflow-x-auto">
+        <div className="compare-columns min-w-[720px]">
           <div className="grid grid-cols-2 divide-x divide-border border-b border-border bg-muted/30">
             {(['left', 'right'] as const).map((side) => (
               <div
@@ -348,7 +405,7 @@ export default function TextCompare({ onActivity }: { onActivity: (action: strin
             ))}
           </div>
           <div
-            className="relative"
+            className="compare-editor-area relative"
             onDragOver={(event) => {
               const bounds = event.currentTarget.getBoundingClientRect()
               drag(event, event.clientX < bounds.left + bounds.width / 2 ? 'left' : 'right')
@@ -361,7 +418,7 @@ export default function TextCompare({ onActivity }: { onActivity: (action: strin
             <div
               ref={work.container}
               className={cn(
-                'h-[clamp(440px,62dvh,860px)] w-full',
+                'compare-editor-surface h-[clamp(440px,62dvh,860px)] w-full',
                 options.filter !== 'all' && 'hidden',
               )}
             />
@@ -371,6 +428,7 @@ export default function TextCompare({ onActivity }: { onActivity: (action: strin
                 changes={diff.changes}
                 moves={diff.moves}
                 pending={diff.pending || loading}
+                lineHeight={viewport.lineHeight}
                 copy={work.copyChange}
                 reconcile={work.moveBlock}
               />
@@ -382,6 +440,8 @@ export default function TextCompare({ onActivity }: { onActivity: (action: strin
                 moves={diff.moves}
                 filter={options.filter}
                 ignoreSpace={options.ignoreSpace}
+                fontSize={viewport.fontSize}
+                lineHeight={viewport.lineHeight}
                 pending={diff.pending || loading}
                 copy={work.copyChange}
                 reconcile={work.moveBlock}
@@ -432,7 +492,7 @@ export default function TextCompare({ onActivity }: { onActivity: (action: strin
         </div>
       </div>
       {diff.moves.length > 0 && (
-        <div className="border-t border-border px-4 py-3">
+        <div className="compare-moves border-t border-border px-4 py-3">
           <div className="mb-2 flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-300">
             <ArrowsDownUp size={15} />
             Isi identik, posisi berbeda
@@ -494,7 +554,7 @@ export default function TextCompare({ onActivity }: { onActivity: (action: strin
           <LockSimple size={13} />
           Lokal di browser · Draft otomatis · UTF-8 / UTF-16 BOM · Maks. 4 MB per file
         </p>
-        <span>Ctrl+S simpan · Ctrl+Shift+S simpan sebagai · Ctrl+Z undo</span>
+        <span>Ctrl + scroll / pinch: zoom · Ctrl+S simpan · Ctrl+Z undo</span>
         <p className="w-full sm:hidden">Geser area editor ke samping untuk melihat kedua panel.</p>
       </div>
       {work.notice && (
@@ -512,7 +572,7 @@ export default function TextCompare({ onActivity }: { onActivity: (action: strin
           if (!open) work.confirm?.resolve('cancel')
         }}
       >
-        <DialogContent>
+        <DialogContent portalContainer={viewport.fullscreen ? viewport.section.current : undefined}>
           <DialogTitle className="pr-8 text-lg font-semibold">Simpan perubahan berkas?</DialogTitle>
           <DialogDescription className="mt-3 text-sm leading-6 text-muted-foreground">
             Berkas {work.confirm?.sides.map(sideLabel).join(' dan ')} sudah diubah. Simpan sebelum
@@ -533,7 +593,7 @@ export default function TextCompare({ onActivity }: { onActivity: (action: strin
         </DialogContent>
       </Dialog>
       <Dialog open={removeOpen} onOpenChange={setRemoveOpen}>
-        <DialogContent>
+        <DialogContent portalContainer={viewport.fullscreen ? viewport.section.current : undefined}>
           <DialogTitle className="pr-8 text-lg font-semibold">Hapus sesi tersimpan?</DialogTitle>
           <DialogDescription className="mt-3 text-sm leading-6 text-muted-foreground">
             Snapshot sesi ini akan dihapus dari browser.

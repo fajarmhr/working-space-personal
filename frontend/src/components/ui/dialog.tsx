@@ -12,10 +12,13 @@ export const DialogDescription = DialogPrimitive.Description
 export function DialogContent({
   children,
   className,
+  portalContainer,
   ...props
-}: ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
+}: ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+  portalContainer?: HTMLElement | null
+}) {
   return (
-    <DialogPrimitive.Portal>
+    <DialogPrimitive.Portal container={portalContainer ?? undefined}>
       <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-foreground/25 backdrop-blur-[5px] data-[state=open]:animate-in" />
       <DialogPrimitive.Content
         className={cn(

@@ -21,6 +21,7 @@ export function CompareGutter({
   changes,
   moves,
   pending,
+  lineHeight,
   copy,
   reconcile,
 }: {
@@ -28,6 +29,7 @@ export function CompareGutter({
   changes: CompareLineChange[]
   moves: MovedBlock[]
   pending: boolean
+  lineHeight: number
   copy: (from: Side, index: number, offset: number) => void
   reconcile: (from: Side, move: MovedBlock) => void
 }) {
@@ -114,7 +116,11 @@ export function CompareGutter({
                   const destination = from === 'left' ? 'kanan' : 'kiri'
                   result.push({
                     key: `${from}-${index}-${offset}`,
-                    top: sourceBox.top - bounds.top + position.top + 2,
+                    top:
+                      sourceBox.top -
+                      bounds.top +
+                      position.top +
+                      Math.max(0, (position.height - 20) / 2),
                     left: x,
                     from,
                     index,
@@ -149,7 +155,7 @@ export function CompareGutter({
       leftDecorations.clear()
       rightDecorations.clear()
     }
-  }, [editor, changes, moves, pending])
+  }, [editor, changes, moves, pending, lineHeight])
   return (
     <div
       className="pointer-events-none absolute inset-0 overflow-hidden"

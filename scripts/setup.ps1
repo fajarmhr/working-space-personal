@@ -1,5 +1,6 @@
 param([switch]$SkipBuild)
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'refresh.ps1')
 Set-Location -LiteralPath $script:RuangRoot
 
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
@@ -33,13 +34,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $toolingPath 'node_modules\pnpm\bin\
     Invoke-RuangNative -Executable $node -Arguments @($npm, 'install', '--prefix', $toolingPath, '--ignore-scripts', '--no-audit', '--no-fund', 'pnpm@12.18.0')
 }
 Invoke-RuangNative -Executable 'uv' -Arguments @('python', 'install', '3.14')
-Invoke-RuangNative -Executable 'uv' -Arguments @('sync', '--project', 'backend', '--frozen')
-& (Join-Path $PSScriptRoot 'setup-ocr.ps1')
-$pnpm = Get-RuangPnpm
-Invoke-RuangNative -Executable $node -Arguments @($pnpm, '--dir', 'frontend', 'install', '--frozen-lockfile', '--ignore-scripts')
+Update-RuangInstallation -SkipBuild:$SkipBuild
 $python = Get-RuangPython
 Invoke-RuangNative -Executable $python -Arguments @('backend/manage.py', 'migrate', '--noinput')
-if (-not $SkipBuild) {
-    Invoke-RuangNative -Executable $node -Arguments @($pnpm, '--dir', 'frontend', 'build')
-}
 Write-Host 'Ruang siap. Jalankan start.cmd untuk membuka workspace.'
