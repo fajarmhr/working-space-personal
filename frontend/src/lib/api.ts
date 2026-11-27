@@ -17,12 +17,21 @@ import type {
   UpdateTask,
 } from './types'
 import type { HuaweiInspection, HuaweiOptions, HuaweiPackage } from './huawei-lld'
+import type { HuaweiBatchPingInspection, HuaweiBatchPingOptions } from './huawei-batch-ping'
+import {
+  huaweiTdfMime,
+  type HuaweiInitialInspection,
+  type HuaweiInitialOptions,
+  type HuaweiInitialResult,
+  type HuaweiTdfInspection,
+  type HuaweiTdfOptions,
+} from './huawei-upf'
 import type { ReportingConfig, ReportingDraftResponse } from './huawei-reporting'
 import type { PdfImageAsset, PdfImageJob, PdfImageExportOptions } from './pdf-images'
 
 let csrfToken = ''
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function requestResponse(path: string, options: RequestInit = {}): Promise<Response> {
   let response: Response
   try {
     response = await fetch(`/api${path}`, {
@@ -56,7 +65,36 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     }
     throw new Error(message)
   }
+  return response
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await requestResponse(path, options)
   return response.json() as Promise<T>
+}
+
+function uploadLld(file: File, options?: object): RequestInit {
+  const body = new FormData()
+  body.append('file', file)
+  if (options !== undefined) body.append('options', JSON.stringify(options))
+  return { method: 'POST', body }
+}
+
+function uploadBatchPing(tdf: File, ran: File | null, options?: HuaweiBatchPingOptions): RequestInit {
+  const body = new FormData()
+  body.append('tdf', tdf)
+  if (ran) body.append('ran', ran)
+  if (options) body.append('options', JSON.stringify(options))
+  return { method: 'POST', body }
+}
+
+async function downloadHuaweiFile(path: string, upload: RequestInit, mime: string) {
+  const response = await requestResponse(path, { ...upload, headers: { Accept: mime } })
+  const blob = await response.blob()
+  const filename = response.headers.get('X-Ruang-Filename')
+  if (blob.size === 0 || blob.type.split(';', 1)[0] !== mime || !filename)
+    throw new Error('Server belum mengirim berkas yang valid. Coba unduh lagi.')
+  return { name: decodeURIComponent(filename), blob }
 }
 
 export const api = {
@@ -84,17 +122,25 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ config, revision }),
     }),
-  huaweiInspect: (file: File) => {
-    const data = new FormData()
-    data.append('file', file)
-    return request<HuaweiInspection>('/huawei/inspect', { method: 'POST', body: data })
-  },
-  huaweiGenerate: (file: File, options: HuaweiOptions) => {
-    const data = new FormData()
-    data.append('file', file)
-    data.append('options', JSON.stringify(options))
-    return request<HuaweiPackage>('/huawei/generate', { method: 'POST', body: data })
-  },
+  huaweiInspect: (file: File) => request<HuaweiInspection>('/huawei/inspect', uploadLld(file)),
+  huaweiGenerate: (file: File, options: HuaweiOptions) =>
+    request<HuaweiPackage>('/huawei/generate', uploadLld(file, options)),
+  huaweiTdfInspect: (file: File) =>
+    request<HuaweiTdfInspection>('/huawei/tdf/inspect', uploadLld(file)),
+  huaweiTdfDownload: (file: File, options: HuaweiTdfOptions) =>
+    downloadHuaweiFile('/huawei/tdf/download', uploadLld(file, options), huaweiTdfMime),
+  huaweiInitialConfigInspect: (file: File) =>
+    request<HuaweiInitialInspection>('/huawei/initial-config/inspect', uploadLld(file)),
+  huaweiInitialConfigGenerate: (file: File, options: HuaweiInitialOptions) =>
+    request<HuaweiInitialResult>('/huawei/initial-config/generate', uploadLld(file, options)),
+  huaweiBatchPingInspect: (tdf: File, ran: File | null) =>
+    request<HuaweiBatchPingInspection>('/huawei/batch-ping/inspect', uploadBatchPing(tdf, ran)),
+  huaweiBatchPingDownload: (tdf: File, ran: File | null, options: HuaweiBatchPingOptions) =>
+    downloadHuaweiFile(
+      '/huawei/batch-ping/download',
+      uploadBatchPing(tdf, ran, options),
+      options.format === 'xlsx' ? huaweiTdfMime : 'text/plain',
+    ),
   huaweiDownload: async (file: File, options: HuaweiOptions): Promise<Blob> => {
     const data = new FormData()
     data.append('file', file)

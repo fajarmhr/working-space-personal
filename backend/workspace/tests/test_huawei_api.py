@@ -2,6 +2,7 @@ import io
 import json
 import zipfile
 from unittest.mock import patch
+from urllib.parse import unquote
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
@@ -35,12 +36,50 @@ class HuaweiApiTests(TestCase):
 
     def test_upload_validation_and_csrf(self):
         self.enable()
-        for path in ("inspect", "generate", "download"):
+        for path in (
+            "inspect", "generate", "download", "tdf/inspect", "tdf/download",
+            "initial-config/inspect", "initial-config/generate",
+        ):
             self.assertEqual(self.post(f"/api/huawei/{path}", options={}, csrf=False).status_code, 403)
         self.assertEqual(self.post("/api/huawei/inspect", name="lld.xls").status_code, 422)
         self.assertEqual(self.post("/api/huawei/inspect").status_code, 422)
         for options in ("{", "[]", "null", "x" * 16_385):
             self.assertEqual(self.post("/api/huawei/generate", options=options).status_code, 422)
+
+    @patch("workspace.huawei_tdf.generate_tdf")
+    def test_tdf_download_returns_workbook_and_encoded_filename(self, generate):
+        generate.return_value = ("TDF UPFLAB 01.xlsx", b"workbook")
+        path = "/api/huawei/tdf/download"
+        self.assertEqual(self.post(path, options={}).status_code, 403)
+        self.enable()
+        values = {"source_node": "UPFLAB01", "include_phif": False}
+        response = self.post(path, content=b"source", options=values)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"workbook")
+        self.assertEqual(
+            response["Content-Type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        self.assertEqual(unquote(response["X-Ruang-Filename"]), "TDF UPFLAB 01.xlsx")
+        self.assertEqual(response["Cache-Control"], "no-store")
+        generate.assert_called_once_with(b"source", values)
+        self.assertEqual(Activity.objects.count(), 0)
+
+    @patch("workspace.huawei_initial_config.generate_script")
+    def test_initial_config_preview_preserves_options_and_errors(self, generate):
+        self.enable()
+        path = "/api/huawei/initial-config/generate"
+        values = {"node": "UPFLAB01", "extension": "cfg", "advanced": {"ipv4_mtu": 1550}}
+        generate.return_value = {"name": "UPFLAB01.cfg", "content": "MML"}
+        response = self.post(path, content=b"source", options=values)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertEqual(response.json(), generate.return_value)
+        generate.assert_called_once_with(b"source", values)
+        generate.side_effect = ValueError("Hostname tidak valid.")
+        invalid = self.post(path, content=b"source", options=values)
+        self.assertEqual(invalid.status_code, 422)
+        self.assertEqual(invalid.json()["detail"], "Hostname tidak valid.")
+        self.assertEqual(Activity.objects.count(), 0)
 
     @patch("workspace.huawei_lld.inspect_workbook")
     def test_inspection_preserves_no_upload_or_credential_in_database(self, inspect):

@@ -126,6 +126,21 @@ TOOLS = (
         "category": "developer", "execution": "hybrid",
     },
     {
+        "id": "huawei-tdf", "title": "TDF dari LLD",
+        "description": "Buat workbook TDF UPF dengan pemetaan alamat, VLAN, dan VRF dari LLD.",
+        "category": "developer", "execution": "hybrid",
+    },
+    {
+        "id": "huawei-initial-config", "title": "Initial Config dari LLD",
+        "description": "Buat initial config UPF untuk VPN, interface logis, hostname, dan lisensi.",
+        "category": "developer", "execution": "hybrid",
+    },
+    {
+        "id": "huawei-batch-ping", "title": "Batch Ping",
+        "description": "Susun script NGPING untuk S1U, GN, dan OM dari TDF dan daftar IP RAN.",
+        "category": "developer", "execution": "hybrid",
+    },
+    {
         "id": "huawei-reporting", "title": "KPI Reporting Studio",
         "description": "Susun draft monitoring U2020, grafik KPI, email, dan Telegram.",
         "category": "productivity", "execution": "hybrid",

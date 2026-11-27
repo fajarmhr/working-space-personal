@@ -4,29 +4,35 @@ import io
 import json
 import re
 import zipfile
+from urllib.parse import quote
 
 from django.http import HttpResponse
 from ninja import File, Form, Router
 from ninja.errors import HttpError
 from ninja.files import UploadedFile
 
-from workspace import huawei_lld, services
+from workspace import huawei_batch_ping, huawei_initial_config, huawei_lld, huawei_tdf, services
 
 
 router = Router(tags=["Huawei workspace"])
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def _upload(file: UploadedFile) -> bytes:
+def _upload(file: UploadedFile, subject: str = "LLD") -> bytes:
     if not services.preferences().huawei_enabled:
         raise HttpError(403, "Aktifkan Huawei workspace di Pengaturan terlebih dahulu.")
     if not file.name or not file.name.lower().endswith(".xlsx"):
-        raise HttpError(422, "Pilih LLD dalam format .xlsx.")
+        raise HttpError(422, f"Pilih {subject} dalam format .xlsx.")
+    return _file_bytes(file, subject)
+
+
+def _file_bytes(file: UploadedFile, subject: str) -> bytes:
     if file.size > MAX_UPLOAD_BYTES:
-        raise HttpError(413, "Ukuran LLD maksimal 10 MB.")
+        raise HttpError(413, f"Ukuran {subject} maksimal 10 MB.")
     data = file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HttpError(413, "Ukuran LLD maksimal 10 MB.")
+        raise HttpError(413, f"Ukuran {subject} maksimal 10 MB.")
     return data
 
 
@@ -116,3 +122,77 @@ def download_lld(request, file: File[UploadedFile], options: Form[str]):
     # The UI fetches this body and names the downloaded Blob. An attachment
     # disposition may be consumed by a browser download handler before fetch.
     return HttpResponse(package_zip(package), content_type="application/zip")
+
+
+@router.post("/tdf/inspect")
+def inspect_tdf_lld(request, file: File[UploadedFile]):
+    data = _upload(file)
+    try:
+        return huawei_tdf.inspect_tdf(data)
+    except ValueError as error:
+        raise HttpError(422, str(error)) from error
+
+
+@router.post("/tdf/download")
+def download_tdf_lld(request, file: File[UploadedFile], options: Form[str]):
+    data = _upload(file)
+    try:
+        name, workbook = huawei_tdf.generate_tdf(data, _options(options))
+    except ValueError as error:
+        raise HttpError(422, str(error)) from error
+    return HttpResponse(
+        workbook, content_type=XLSX_CONTENT_TYPE,
+        headers={"X-Ruang-Filename": quote(name, safe="")},
+    )
+
+
+@router.post("/initial-config/inspect")
+def inspect_initial_lld(request, file: File[UploadedFile]):
+    data = _upload(file)
+    try:
+        return huawei_initial_config.inspect_workbook(data)
+    except ValueError as error:
+        raise HttpError(422, str(error)) from error
+
+
+@router.post("/initial-config/generate")
+def generate_initial_lld(request, file: File[UploadedFile], options: Form[str]):
+    data = _upload(file)
+    try:
+        return huawei_initial_config.generate_script(data, _options(options))
+    except ValueError as error:
+        raise HttpError(422, str(error)) from error
+
+
+def _batch_ping_files(tdf: UploadedFile, ran: UploadedFile | None) -> tuple[bytes, bytes | None, str]:
+    tdf_data = _upload(tdf, "TDF")
+    if ran is None:
+        return tdf_data, None, ""
+    if not ran.name or not ran.name.lower().endswith((".txt", ".csv", ".xlsx")):
+        raise HttpError(422, "Pilih daftar IP RAN dalam format .txt, .csv, atau .xlsx.")
+    return tdf_data, _file_bytes(ran, "daftar IP RAN"), ran.name
+
+
+@router.post("/batch-ping/inspect")
+def inspect_batch_ping(request, tdf: File[UploadedFile], ran: File[UploadedFile | None] = None):
+    inputs = _batch_ping_files(tdf, ran)
+    try:
+        return huawei_batch_ping.inspect_batch_ping(*inputs)
+    except ValueError as error:
+        raise HttpError(422, str(error)) from error
+
+
+@router.post("/batch-ping/download")
+def download_batch_ping(
+    request, tdf: File[UploadedFile], options: Form[str], ran: File[UploadedFile | None] = None,
+):
+    inputs = _batch_ping_files(tdf, ran)
+    try:
+        name, content = huawei_batch_ping.export_batch_ping(*inputs, _options(options))
+    except ValueError as error:
+        raise HttpError(422, str(error)) from error
+    return HttpResponse(
+        content,
+        content_type=XLSX_CONTENT_TYPE if name.endswith(".xlsx") else "text/plain; charset=utf-8",
+        headers={"X-Ruang-Filename": quote(name, safe="")},
+    )

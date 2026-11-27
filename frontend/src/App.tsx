@@ -26,6 +26,7 @@ import {
   FileCsv,
   FileCode,
   FilePdf,
+  FileXls,
   Fingerprint,
   GitDiff,
   House,
@@ -92,6 +93,8 @@ const LazyPdfConverter = lazy(() => import('./components/pdf-converter'))
 const LazyPdfImages = lazy(() => import('./components/pdf-images'))
 const LazyCaptureStudio = lazy(() => import('./components/capture-studio'))
 const LazyHuaweiLld = lazy(() => import('./components/huawei-lld'))
+const LazyHuaweiUpf = lazy(() => import('./components/huawei-upf'))
+const LazyHuaweiBatchPing = lazy(() => import('./components/huawei-batch-ping'))
 const LazyHuaweiReporting = lazy(() => import('./components/huawei-reporting'))
 
 function ToolPanel(
@@ -133,6 +136,19 @@ function ToolPanel(
       break
     case 'huawei-lld':
       content = <LazyHuaweiLld onActivity={props.onActivity} />
+      break
+    case 'huawei-tdf':
+    case 'huawei-initial-config':
+      content = (
+        <LazyHuaweiUpf
+          key={props.id}
+          mode={props.id === 'huawei-tdf' ? 'tdf' : 'initial-config'}
+          onActivity={props.onActivity}
+        />
+      )
+      break
+    case 'huawei-batch-ping':
+      content = <LazyHuaweiBatchPing onActivity={props.onActivity} />
       break
     case 'huawei-reporting':
       content = <LazyHuaweiReporting onActivity={props.onActivity} />
@@ -178,13 +194,22 @@ const icons: Record<ToolId, PhosphorIcon> = {
   'pdf-to-images': ImageSquare,
   'capture-studio': Camera,
   'huawei-lld': FileCode,
+  'huawei-tdf': FileXls,
+  'huawei-initial-config': FileCode,
+  'huawei-batch-ping': FileCode,
   'huawei-reporting': ChartLine,
 }
-function isHuaweiTool(page: string) {
-  return page === 'huawei-lld' || page === 'huawei-reporting'
-}
-const huaweiSharedTools = new Set<ToolId>([
+const huaweiFileTools = new Set<Page>([
   'huawei-lld',
+  'huawei-tdf',
+  'huawei-initial-config',
+  'huawei-batch-ping',
+])
+function isHuaweiTool(page: Page) {
+  return huaweiFileTools.has(page) || page === 'huawei-reporting'
+}
+const huaweiSharedTools = new Set<Page>([
+  ...huaweiFileTools,
   'huawei-reporting',
   'text-diff',
   'snippets',
@@ -1089,7 +1114,7 @@ function Settings({
                 <span>
                   <span className="block text-sm font-medium">Aktifkan Huawei personal</span>
                   <span className="mt-2 block text-xs leading-6 text-muted-foreground">
-                    Tampilkan pilihan workspace, LLD Script Builder, dan KPI Reporting.
+                    Tampilkan workspace Huawei, Batch Ping, generator LLD, dan KPI Reporting.
                   </span>
                 </span>
                 <input
@@ -1689,8 +1714,8 @@ export default function App() {
                     </div>
                     <div className="mt-5 flex items-start gap-2 px-1 text-[10px] leading-5 text-muted-foreground">
                       <ShieldCheck size={14} className="mt-0.5 shrink-0 text-primary" />
-                      {activeTool.id === 'huawei-lld'
-                        ? 'LLD dan parameter diproses di server lokal tanpa penyimpanan permanen. Riwayat hanya mencatat nama aksi.'
+                      {huaweiFileTools.has(activeTool.id)
+                        ? 'Berkas dan parameter diproses di server lokal tanpa penyimpanan permanen. Riwayat hanya mencatat nama aksi.'
                         : activeTool.execution === 'hybrid'
                           ? 'Data dikirim ke server lokal dan disimpan di perangkat ini.'
                           : 'Isi pekerjaan diproses di browser. Riwayat hanya mencatat nama aksi.'}

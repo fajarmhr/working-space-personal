@@ -1,6 +1,6 @@
 # Tools harian Ruang
 
-Semua 18 tools personal berjalan lokal, ditambah LLD Script Builder dan kerangka KPI Reporting Studio pada Huawei workspace opsional. Catatan, tugas, snippet, preferensi, favorit, dan nama aksi penggunaan disimpan oleh Django. Perbandingan teks, CSV/JSON, checksum, gambar, dan hasil generator browser tetap di browser. PDF dan LLD diproses backend lokal; Capture Studio serta PDF ke Gambar menyimpan berkas di `data/outputs/`.
+Semua 18 tools personal berjalan lokal. Huawei workspace opsional menyediakan generator LLD dan kerangka KPI Reporting Studio. Catatan, tugas, snippet, preferensi, favorit, dan nama aksi penggunaan disimpan oleh Django. Perbandingan teks, CSV/JSON, checksum, gambar, dan hasil generator browser tetap di browser. PDF dan LLD diproses backend lokal. Capture Studio serta PDF ke Gambar menyimpan berkas di `data/outputs/`.
 
 | Tool               | Kegunaan                            | Batas dan perilaku                                                                                                           |
 | ------------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -23,7 +23,20 @@ Semua 18 tools personal berjalan lokal, ditambah LLD Script Builder dan kerangka
 | PDF ke Gambar      | Gambar resolusi tinggi dan editor halaman | PDF 25 MB/100 halaman; 150/300/600 DPI, PNG/JPEG/WebP/TIFF, 40 MP dan sisi 8.192 px per halaman. Tambah/hapus/susun/edit, undo/redo, ekspor satuan/ZIP. |
 | Capture Studio     | Screenshot ke DOCX                 | Windows, sesi manual. Maksimal 200 screenshot per sesi, 40 MP per gambar/256 MB PNG total.                                |
 | LLD Script Builder | XLSX ke dua script initial UPF | Huawei workspace opsional; maksimal 10 MB, dua sheet sesuai template. Nama interface manual, ekspor TXT/INI/ZIP, preview empat tahap dan kebutuhan baseline/cleanup yang belum lengkap. |
+| TDF dari LLD | LLD XLSX ke TDF UPF | Isi Local NE, Location, dan Local Operator atau pakai nilai bawaan. Ekspor XLSX dengan sheet IP Pool kosong bernama sesuai Local NE. |
+| Initial Config dari LLD | LLD XLSX ke konfigurasi awal UPF | Atur hostname dan pilihan interface, tinjau MML, lalu unduh sebagai TXT, INI, CONF, atau CFG. |
+| Batch Ping | TDF dan daftar IP RAN ke script NGPING | Ekspor satu XLSX per layanan S1U, GN, atau OM. OM juga mendukung TXT. |
 | KPI Reporting Studio | Draft pipeline monitoring U2020 | Belum aktif; simpan draft sumber KPI, schedule, email/Telegram per profil, referensi secret, dan checklist integrasi. Tidak melakukan login, render grafik, menjadwalkan, atau mengirim pesan. |
+
+## Batch Ping Huawei
+
+Unggah TDF XLSX dan, untuk S1U, daftar IPv4 RAN dalam TXT, CSV, atau XLSX. Ukuran maksimal masing-masing berkas 10 MB. TXT menerima satu IP per baris. CSV atau XLSX menerima satu kolom IPv4 atau tabel dengan header seperti `IP RAN` dan kolom opsional `VPN` untuk menentukan VPN per tujuan.
+
+- **S1U** memakai IP sumber pertama dari baris S1U di sheet `TDF` dan tujuan dari daftar RAN. Default VPN `VRF_S1` berlaku pada tujuan tanpa VPN. Setiap perintah memakai dua paket sesuai contoh Batam.
+- **GN** memakai IP sumber pertama dan semua tujuan dari bagian Gn di sheet `TDF`. Default VPN mengikuti contoh `VRF_Gn`.
+- **OM** memakai `Datacom VRF Name` sebagai VPN awal dan membuat semua kombinasi IP sumber dan tujuan dari bagian OM. Untuk CIDR, alat mengambil IP sebelum slash. Entri berupa rentang awal–akhir dilewati.
+
+IP sumber dan VPN dapat diubah per layanan. Unduh XLSX terpisah untuk tiap layanan atau TXT untuk OM. Satu ekspor memuat hingga 10.000 perintah. Masukkan `OK`, `NOK`, atau hasil seperti `0.00% packet loss` di kolom **Result**. Filter **Status** menampilkan OK untuk 0% loss dan NOK untuk loss di atas 0%. Persentase memakai jumlah hasil OK dan NOK sebagai penyebut. Sel kosong atau hasil yang belum dikenali dihitung sebagai Pending.
 
 ## Pencarian global
 
@@ -48,6 +61,8 @@ Proteksi formula spreadsheet aktif secara default ketika mengekspor CSV. Nilai y
 Format sumber diperiksa dari header berkas dan dimensinya dibatasi sebelum decode. SVG tidak diterima. Ekspor melalui canvas menghapus metadata sumber dan menghasilkan gambar diam. JPEG mengisi area transparan dengan putih. Kualitas hanya berlaku pada JPEG/WebP; PNG tidak memakai pengaturan kualitas lossy. Ukuran berkas hasil tidak selalu lebih kecil.
 
 Anotasi tersedia sebagai kotak, bulat/elips, panah, nomor, tulisan, dan area blur. Setelah menggambar, mode Pilih aktif otomatis. Seret objek untuk memindahkan, handle sudut untuk resize, dan handle putar untuk rotasi. Tahan Shift saat memutar untuk langkah 15°. Panel properti menyediakan ukuran, warna/garis, rotasi, serta skew horizontal/vertikal (maksimal ±45°); undo/redo dan hapus tersedia. Tulisan maksimal 1.000 karakter dan nomor 1–999. Anotasi mengikuti ukuran gambar saat resize dan digabung ke piksel saat ekspor. Proyek anotasi tidak disimpan otomatis; simpan gambar hasil sebelum menutup panel.
+
+Di Olah Gambar, nomor memakai ukuran awal 27 × 27 px dan warna merah `#FF0000`. Perubahan properti berlaku pada anotasi berikutnya dari jenis yang sama sampai aplikasi dimuat ulang. Klik untuk memakai ukuran yang diatur, atau seret saat menggambar kotak, bulat, panah, atau blur untuk menentukan ukuran langsung. Pilih **Simpan sebagai default** pada anotasi terpilih untuk menyimpan pengaturannya di browser.
 
 ## PDF ke Gambar
 

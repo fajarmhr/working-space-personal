@@ -9,8 +9,12 @@ import {
 } from '@phosphor-icons/react'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
-import ImageAnnotations from './image-annotations'
-import { drawImageAnnotations, type ImageAnnotation } from '../lib/image-annotations'
+import ImageAnnotations, { type AnnotationPresetControls } from './image-annotations'
+import {
+  drawImageAnnotations,
+  parseAnnotationPresets,
+  type ImageAnnotation,
+} from '../lib/image-annotations'
 import {
   fitImage,
   formatBytes,
@@ -34,6 +38,30 @@ interface ImageResult {
   height: number
   name: string
   mime: RasterMime
+}
+
+const ANNOTATION_DEFAULTS_KEY = 'ruang-image-annotation-defaults-v1'
+
+function readAnnotationDefaults() {
+  try {
+    return parseAnnotationPresets(localStorage.getItem(ANNOTATION_DEFAULTS_KEY))
+  } catch {
+    return {}
+  }
+}
+
+// Keep edits across image and tool navigation for the life of the loaded app.
+const sessionAnnotationPresets = readAnnotationDefaults()
+const annotationPresetControls: AnnotationPresetControls = {
+  get: (kind) => sessionAnnotationPresets[kind] ?? {},
+  update: (kind, changes) => {
+    sessionAnnotationPresets[kind] = { ...sessionAnnotationPresets[kind], ...changes }
+  },
+  save: (kind, settings) => {
+    const defaults = { ...readAnnotationDefaults(), [kind]: settings }
+    localStorage.setItem(ANNOTATION_DEFAULTS_KEY, JSON.stringify(defaults))
+    sessionAnnotationPresets[kind] = settings
+  },
 }
 
 export default function ImageTools({ onActivity }: { onActivity: (action: string) => void }) {
@@ -241,6 +269,7 @@ export default function ImageTools({ onActivity }: { onActivity: (action: string
                 image={bitmap.current}
                 onChange={updateAnnotations}
                 disabled={busy !== null}
+                presets={annotationPresetControls}
               />
             ) : (
               <div className="max-w-64 py-6 text-center">

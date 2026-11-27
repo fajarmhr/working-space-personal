@@ -1,4 +1,5 @@
 """Small, bounded read-only OOXML reader for the supported LLD layout."""
+from collections.abc import Collection
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import PurePosixPath
@@ -46,7 +47,7 @@ class Sheet:
             yield row, grouped[row]
 
 
-def read_xlsx(data: bytes) -> list[Sheet]:
+def read_xlsx(data: bytes, *, sheet_names: Collection[str] | None = None) -> list[Sheet]:
     if not data or len(data) > MAX_UPLOAD:
         raise ValueError("Ukuran LLD harus 1 byte hingga 10 MB.")
     try:
@@ -88,10 +89,20 @@ def read_xlsx(data: bytes) -> list[Sheet]:
         shared = []
         if "xl/sharedStrings.xml" in names:
             shared = ["".join(item.itertext()) for item in xml("xl/sharedStrings.xml").findall(f"{{{MAIN}}}si")]
+        definitions = workbook.findall(f"{{{MAIN}}}sheets/{{{MAIN}}}sheet")
+        titles = [definition.get("name", "") for definition in definitions]
+        if len(titles) != len(set(titles)):
+            raise ValueError("Nama sheet XLSX duplikat.")
+        if sheet_names is not None:
+            missing = set(sheet_names) - set(titles)
+            if missing:
+                raise ValueError(f"Sheet XLSX tidak ditemukan: {', '.join(sorted(missing))}.")
         sheets = []
         total_cells = 0
-        for definition in workbook.findall(f"{{{MAIN}}}sheets/{{{MAIN}}}sheet"):
+        for definition in definitions:
             name = definition.get("name", "")
+            if sheet_names is not None and name not in sheet_names:
+                continue
             target = relations.get(definition.get(f"{{{REL}}}id"), "")
             if not target:
                 raise ValueError("Relationship worksheet XLSX hilang.")
@@ -146,6 +157,4 @@ def read_xlsx(data: bytes) -> list[Sheet]:
                                 total_cells += 1
                             cells[(row, column)] = value
             sheets.append(Sheet(name, cells))
-        if len(sheets) != len({sheet.name for sheet in sheets}):
-            raise ValueError("Nama sheet XLSX duplikat.")
         return sheets

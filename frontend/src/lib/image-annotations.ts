@@ -22,6 +22,14 @@ export interface ImageAnnotation {
   number: number
   blur: number
 }
+export type AnnotationSettings = Partial<
+  Pick<
+    ImageAnnotation,
+    'width' | 'height' | 'rotation' | 'skewX' | 'skewY' | 'color' | 'strokeWidth' | 'fontSize' | 'blur'
+  >
+>
+export type AnnotationPresets = Partial<Record<AnnotationKind, AnnotationSettings>>
+
 export interface AnnotationHistory {
   past: ImageAnnotation[][]
   present: ImageAnnotation[]
@@ -78,24 +86,35 @@ export function createAnnotation(
   imageHeight: number,
   number = 1,
   id: string = crypto.randomUUID(),
+  settings?: AnnotationSettings,
 ): ImageAnnotation {
   const fontSize = annotationFontSize(imageWidth, imageHeight)
   const clampX = (value: number) => Math.max(0, Math.min(imageWidth, value))
   const clampY = (value: number) => Math.max(0, Math.min(imageHeight, value))
   const first = { x: clampX(start.x), y: clampY(start.y) }
   const last = { x: clampX(end.x), y: clampY(end.y) }
+  const placing =
+    kind === 'number' ||
+    kind === 'text' ||
+    (settings !== undefined && first.x === last.x && first.y === last.y)
   let width = Math.max(4, Math.abs(last.x - first.x))
   let height = Math.max(4, Math.abs(last.y - first.y))
   let x = (first.x + last.x) / 2
   let y = (first.y + last.y) / 2
-  let rotation = 0
+  let rotation = settings?.rotation ?? 0
   if (kind === 'arrow') {
     width = Math.max(fontSize, Math.hypot(last.x - first.x, last.y - first.y))
     height = fontSize
-    rotation = (Math.atan2(last.y - first.y, last.x - first.x) * 180) / Math.PI
-  } else if (kind === 'number' || kind === 'text') {
-    width = Math.min(imageWidth, kind === 'number' ? fontSize * 1.8 : fontSize * 5)
-    height = Math.min(imageHeight, kind === 'number' ? fontSize * 1.8 : fontSize * 1.5)
+    if (!placing) rotation = (Math.atan2(last.y - first.y, last.x - first.x) * 180) / Math.PI
+  } else if (kind === 'number') {
+    width = height = settings === undefined ? fontSize * 1.8 : 27
+  } else if (kind === 'text') {
+    width = fontSize * 5
+    height = fontSize * 1.5
+  }
+  if (placing) {
+    width = Math.min(imageWidth, settings?.width ?? width)
+    height = Math.min(imageHeight, settings?.height ?? height)
     x = Math.min(imageWidth - width / 2, Math.max(width / 2, first.x))
     y = Math.min(imageHeight - height / 2, Math.max(height / 2, first.y))
   }
@@ -107,14 +126,51 @@ export function createAnnotation(
     width,
     height,
     rotation,
-    skewX: 0,
-    skewY: 0,
-    color: '#23745c',
-    strokeWidth: Math.max(2, Math.round(fontSize / 10)),
-    fontSize,
+    skewX: settings?.skewX ?? 0,
+    skewY: settings?.skewY ?? 0,
+    color: settings?.color ?? (kind === 'number' && settings ? '#ff0000' : '#23745c'),
+    strokeWidth: settings?.strokeWidth ?? Math.max(2, Math.round(fontSize / 10)),
+    fontSize: settings?.fontSize ?? fontSize,
     text: 'Teks',
     number,
-    blur: Math.max(6, Math.round(fontSize / 2)),
+    blur: settings?.blur ?? Math.max(6, Math.round(fontSize / 2)),
+  }
+}
+
+export function annotationSettings(value: ImageAnnotation): AnnotationSettings {
+  const { width, height, rotation, skewX, skewY, color, strokeWidth, fontSize, blur } = value
+  const geometry = { width, height, rotation, skewX, skewY }
+  if (value.kind === 'blur') return { ...geometry, blur }
+  if (value.kind === 'number') return { ...geometry, color }
+  if (value.kind === 'text') return { ...geometry, color, fontSize }
+  return { ...geometry, color, strokeWidth }
+}
+
+export function parseAnnotationPresets(raw: string | null): AnnotationPresets {
+  if (!raw) return {}
+  try {
+    const input: unknown = JSON.parse(raw)
+    if (!input || typeof input !== 'object') return {}
+    const result: AnnotationPresets = {}
+    for (const kind of ['rectangle', 'ellipse', 'arrow', 'number', 'text', 'blur'] as const) {
+      const preset: unknown = (input as Record<string, unknown>)[kind]
+      if (!preset || typeof preset !== 'object') continue
+      const origin = { x: 0, y: 0 }
+      const base = createAnnotation(kind, origin, origin, 32768, 32768, 1, kind, {})
+      const fields = Object.keys(annotationSettings(base))
+      const safeFields = Object.fromEntries(
+        Object.entries(preset).filter(([field]) => fields.includes(field)),
+      )
+      try {
+        validateAnnotation({ ...base, ...safeFields })
+        result[kind] = safeFields
+      } catch {
+        // Ignore a malformed preset while allowing other tools' defaults to load.
+      }
+    }
+    return result
+  } catch {
+    return {}
   }
 }
 
@@ -151,7 +207,8 @@ export function validateAnnotation(value: ImageAnnotation): ImageAnnotation {
     value.blur > 150
   )
     throw new Error('Ukuran teks, garis, atau blur di luar batas.')
-  if (!/^#[0-9a-f]{6}$/i.test(value.color)) throw new Error('Warna anotasi tidak valid.')
+  if (typeof value.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(value.color))
+    throw new Error('Warna anotasi tidak valid.')
   if (
     value.text.length > 1000 ||
     !Number.isInteger(value.number) ||

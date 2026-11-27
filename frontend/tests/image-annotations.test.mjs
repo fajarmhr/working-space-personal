@@ -5,9 +5,11 @@ import {
   annotationHistory,
   annotationLocalPoint,
   annotationMatrix,
+  annotationSettings,
   createAnnotation,
   EMPTY_ANNOTATION_HISTORY,
   MAX_ANNOTATIONS,
+  parseAnnotationPresets,
   validateAnnotation,
   resizeAnnotation,
   rotateAnnotation,
@@ -79,6 +81,69 @@ test('labels use bounded defaults and preserve caller-assigned numbering', () =>
   assert.equal(number.y, 10)
   const text = createAnnotation('text', { x: 30, y: 20 }, { x: 30, y: 20 }, 40, 30)
   assert.ok(text.width <= 40 && text.height <= 30)
+})
+
+test('image number marks default to 27 pixels per side and pure red', () => {
+  const position = { x: 100, y: 100 }
+  const number = createAnnotation('number', position, position, 1200, 800, 3, 'number', {})
+  assert.deepEqual([number.width, number.height, number.color, number.number], [27, 27, '#ff0000', 3])
+  const tiny = createAnnotation('number', { x: 0, y: 0 }, { x: 0, y: 0 }, 20, 12, 7, 'tiny', {})
+  assert.deepEqual([tiny.width, tiny.height, tiny.x, tiny.y], [20, 12, 10, 6])
+})
+
+test('per-tool presets round-trip visual settings without copying annotation content', () => {
+  const kinds = ['rectangle', 'ellipse', 'arrow', 'number', 'text', 'blur']
+  const position = { x: 100, y: 100 }
+  const stored = {}
+  for (const kind of kinds) {
+    stored[kind] = {
+      ...annotationSettings({
+        ...shape(kind),
+        width: 42,
+        height: 38,
+        rotation: 20,
+        skewX: 5,
+        color: '#123456',
+        strokeWidth: 6,
+        fontSize: 24,
+        blur: 16,
+      }),
+      number: 28,
+      text: 'Do not repeat',
+    }
+  }
+
+  const settings = parseAnnotationPresets(JSON.stringify(stored))
+  for (const kind of kinds) {
+    const next = createAnnotation(kind, position, position, 1200, 800, 9, 'next', settings[kind])
+    assert.deepEqual(annotationSettings(next), settings[kind])
+    assert.equal(next.number, 9)
+    assert.equal(next.text, 'Teks')
+  }
+  assert.equal(settings.blur.color, undefined)
+})
+
+test('drawing shapes by dragging keeps gesture sizing and direction and applies saved style', () => {
+  const start = { x: 100, y: 100 }
+  const end = { x: 40, y: 20 }
+  const settings = { width: 27, height: 27, rotation: 12, strokeWidth: 6, color: '#123456' }
+  const rectangle = createAnnotation('rectangle', start, end, 1200, 800, 1, 'rect', settings)
+  assert.deepEqual([rectangle.width, rectangle.height, rectangle.rotation], [60, 80, 12])
+  assert.deepEqual([rectangle.strokeWidth, rectangle.color], [6, '#123456'])
+  const arrow = createAnnotation('arrow', start, end, 1200, 800, 1, 'arrow', settings)
+  assert.equal(arrow.width, 100)
+  assert.ok(arrow.rotation < -90 && arrow.rotation > -180)
+  assert.deepEqual([arrow.strokeWidth, arrow.color], [6, '#123456'])
+})
+
+test('invalid persisted settings fall back independently for each tool', () => {
+  const stored = {
+    number: { width: '27', color: '#ffffff' },
+    text: { fontSize: 22 },
+    blur: { blur: 16, skewX: 45, skewY: 45 },
+  }
+  assert.deepEqual(parseAnnotationPresets('{'), {})
+  assert.deepEqual(parseAnnotationPresets(JSON.stringify(stored)), { text: { fontSize: 22 } })
 })
 
 test('rotated and skewed coordinates invert correctly for resizing and hit testing', () => {

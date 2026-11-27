@@ -67,3 +67,11 @@ Maksimum upload 10 MB, total isi arsip 40 MB, 1.500 bagian, 20.000 baris/128 kol
 ## Pemeriksaan pengembangan
 
 `backend/workspace/tests/test_huawei_lld.py` memakai XLSX sintetis di memori, termasuk IPv4/IPv6, merged cells, perubahan nama interface, relasi lintas tabel, mapping trunk, cakupan cleanup, pemulihan baseline, dan penolakan input/arsip yang tidak valid. Data contoh pengguna hanya dipakai untuk verifikasi lokal di luar repository.
+
+## TDF dan Initial Config dari LLD
+
+Kedua alat UPF ini membaca tabel NP Card Connection Design di `5G Core Service IP Design`. TDF juga membaca data OM di `Networks`. Unggah LLD XLSX maksimal 10 MB dan pilih NE sumber. Kolom dengan contoh abu-abu memakai nilai itu saat kosong. Tekan Tab untuk memasukkan nilai bawaan dan berpindah ke kontrol berikutnya.
+
+**TDF dari LLD** mengekspor sheet `TDF` dan sheet kosong `IP Pool <Local NE>`. Local NE memakai NE sumber sebagai nilai awal. Location dan Local Operator memakai nilai contoh Palembang 03 dan dapat diisi manual. Baris layanan mengikuti data yang tersedia pada LLD. Jika gateway OM kosong, generator memakai IP host pertama pada subnet. PHIF IPv6 dan GLIF/Li disertakan secara default dan bisa dilepas lewat checklist.
+
+**Initial Config dari LLD** membuat script MML berisi VPN, interface logis, hostname, dan lisensi. Hostname bawaan mengikuti nama NE dan suffix contoh, dengan opsi input manual. PHIF IPv6 disertakan dan GLIF dilewati secara default. Saat GLIF disertakan, nama mulai dari `Glif1/0/0` dan barisnya muncul setelah N4. Checklist **Ubah parameter lanjutan** membuka MTU IPv4/IPv6, slice, ID lisensi, dan status lisensi. Preview dan unduhan TXT, INI, CONF, atau CFG memakai isi MML yang sama.

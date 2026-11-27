@@ -27,6 +27,7 @@ import { fitImage } from '../lib/image-tools'
 import {
   annotationHistory,
   annotationMatrix,
+  annotationSettings,
   createAnnotation,
   drawImageAnnotations,
   EMPTY_ANNOTATION_HISTORY,
@@ -35,6 +36,8 @@ import {
   rotateAnnotation,
   validateAnnotation,
   type AnnotationCorner,
+  type AnnotationKind,
+  type AnnotationSettings,
   type AnnotationTool,
   type ImageAnnotation,
   type ImagePoint,
@@ -84,7 +87,8 @@ function NumericProperty({
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => {
-          onCommit(draft.trim() ? Number(draft) : NaN)
+          const next = draft.trim() ? Number(draft) : NaN
+          if (next !== rounded) onCommit(next)
           setDraft(String(rounded))
         }}
         onKeyDown={(event) => {
@@ -107,22 +111,32 @@ interface DragState {
   start: ImagePoint
   original: ImageAnnotation
   values: ImageAnnotation[]
+  settings?: AnnotationSettings
+}
+
+export interface AnnotationPresetControls {
+  get: (kind: AnnotationKind) => AnnotationSettings
+  update: (kind: AnnotationKind, changes: AnnotationSettings) => void
+  save: (kind: AnnotationKind, settings: AnnotationSettings) => void
 }
 
 export default function ImageAnnotations({
   image,
   onChange,
   disabled = false,
+  presets,
 }: {
   image: ImageBitmap
   onChange: (annotations: ImageAnnotation[]) => void
   disabled?: boolean
+  presets?: AnnotationPresetControls
 }) {
   const [history, dispatch] = useReducer(annotationHistory, EMPTY_ANNOTATION_HISTORY)
   const [draft, setDraft] = useState<ImageAnnotation[] | null>(null)
   const [tool, setTool] = useState<AnnotationTool>('select')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [defaultSavedFor, setDefaultSavedFor] = useState<string | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const surface = useRef<HTMLDivElement>(null)
   const overlay = useRef<SVGSVGElement>(null)
@@ -174,8 +188,10 @@ export default function ImageAnnotations({
       if (next.length > MAX_ANNOTATIONS) throw new Error('Maksimal 100 anotasi per gambar.')
       dispatch({ type: 'commit', value: next })
       setError('')
+      return true
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Perubahan belum dapat diterapkan.')
+      return false
     }
   }
   function point(event: PointerEvent<SVGSVGElement>): ImagePoint {
@@ -232,13 +248,24 @@ export default function ImageAnnotations({
         setError('Nomor anotasi maksimal 999.')
         return
       }
-      const value = createAnnotation(tool, position, position, image.width, image.height, number)
+      const settings = presets?.get(tool)
+      const value = createAnnotation(
+        tool,
+        position,
+        position,
+        image.width,
+        image.height,
+        number,
+        undefined,
+        settings,
+      )
       drag.current = {
         mode: 'create',
         id: value.id,
         start: position,
         original: value,
         values: history.present,
+        settings,
       }
       setSelectedId(value.id)
       draftRef.current = [...history.present, value]
@@ -262,6 +289,7 @@ export default function ImageAnnotations({
         image.height,
         current.original.number,
         current.id,
+        current.settings,
       )
       draftRef.current = [...current.values, updated]
     } else {
@@ -279,13 +307,17 @@ export default function ImageAnnotations({
     setDraft(draftRef.current)
   }
   function pointerUp(event: PointerEvent<SVGSVGElement>) {
-    if (!drag.current) return
-    if (draftRef.current) commit(draftRef.current)
-    const created = drag.current.mode === 'create'
+    const current = drag.current
+    if (!current) return
+    const next = draftRef.current
+    if (next && commit(next) && (current.mode === 'resize' || current.mode === 'rotate')) {
+      const updated = next.find((value) => value.id === current.id)
+      if (updated) rememberSettings(current.original, updated)
+    }
     drag.current = null
     draftRef.current = null
     setDraft(null)
-    if (created) setTool('select')
+    if (current.mode === 'create') setTool('select')
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId)
   }
@@ -299,9 +331,36 @@ export default function ImageAnnotations({
   }
   function patch(values: Partial<ImageAnnotation>) {
     if (!selected) return
-    commit(
-      history.present.map((value) => (value.id === selected.id ? { ...value, ...values } : value)),
+    const updated = { ...selected, ...values }
+    const applied = commit(history.present.map((value) => (value.id === selected.id ? updated : value)))
+    if (applied) rememberSettings(selected, updated)
+  }
+  function rememberSettings(previous: ImageAnnotation, updated: ImageAnnotation) {
+    if (!presets) return
+    const before = annotationSettings(previous)
+    const changes: AnnotationSettings = Object.fromEntries(
+      Object.entries(annotationSettings(updated)).filter(
+        ([key, value]) => before[key as keyof AnnotationSettings] !== value,
+      ),
     )
+    if (!Object.keys(changes).length) return
+    if (changes.skewX !== undefined || changes.skewY !== undefined) {
+      changes.skewX = updated.skewX
+      changes.skewY = updated.skewY
+    }
+    presets.update(updated.kind, changes)
+    setDefaultSavedFor(null)
+  }
+  function saveDefault() {
+    if (!selected || !presets) return
+    try {
+      presets.save(selected.kind, annotationSettings(selected))
+      setDefaultSavedFor(selected.id)
+      setError('')
+    } catch {
+      setDefaultSavedFor(null)
+      setError('Default anotasi belum bisa disimpan di browser ini.')
+    }
   }
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (disabled) return
@@ -542,7 +601,9 @@ export default function ImageAnnotations({
             ? 'Seret sudut untuk resize, handle bulat untuk rotasi. Shift: langkah 15°. Skew tersedia di properti.'
             : tool === 'number' || tool === 'text'
               ? 'Klik pada gambar untuk menambahkan label.'
-              : 'Klik dan seret pada gambar untuk menambahkan bentuk.'}
+              : presets
+                ? 'Klik untuk memakai ukuran yang diatur, atau seret untuk menentukan ukuran bentuk.'
+                : 'Klik dan seret pada gambar untuk menambahkan bentuk.'}
         </span>
         <span className="font-mono">{history.present.length} / 100 anotasi</span>
       </div>
@@ -556,18 +617,20 @@ export default function ImageAnnotations({
             {numeric('width', 'Lebar bentuk', 2, 32768)}
             {numeric('height', 'Tinggi bentuk', 2, 32768)}
             {numeric('rotation', 'Rotasi (°)', -360, 360)}
-            <div className="flex flex-col gap-2">
-              <label htmlFor="annotation-color" className="field-label text-xs">
-                Warna
-              </label>
-              <input
-                id="annotation-color"
-                type="color"
-                value={selected.color}
-                onChange={(event) => patch({ color: event.target.value })}
-                className="h-9 w-full rounded-lg border border-border bg-surface p-1"
-              />
-            </div>
+            {(!presets || selected.kind !== 'blur') && (
+              <div className="flex flex-col gap-2">
+                <label htmlFor="annotation-color" className="field-label text-xs">
+                  Warna
+                </label>
+                <input
+                  id="annotation-color"
+                  type="color"
+                  value={selected.color}
+                  onChange={(event) => patch({ color: event.target.value })}
+                  className="h-9 w-full rounded-lg border border-border bg-surface p-1"
+                />
+              </div>
+            )}
             {numeric('skewX', 'Skew horizontal (°)', -45, 45)}
             {numeric('skewY', 'Skew vertikal (°)', -45, 45)}
             {selected.kind === 'blur'
@@ -593,6 +656,17 @@ export default function ImageAnnotations({
               />
               <p className="text-[10px] text-muted-foreground">
                 Maksimal 1.000 karakter. Gunakan tinggi bentuk yang cukup untuk beberapa baris.
+              </p>
+            </div>
+          )}
+          {presets && (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" variant="secondary" size="sm" onClick={saveDefault}>
+                Simpan sebagai default
+              </Button>
+              <p role="status" className="text-xs text-muted-foreground">
+                {defaultSavedFor === selected.id &&
+                  `Default ${tools.find((item) => item.id === selected.kind)?.title} disimpan.`}
               </p>
             </div>
           )}

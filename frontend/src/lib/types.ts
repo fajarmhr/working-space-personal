@@ -21,6 +21,9 @@ export type ToolId =
   | 'pdf-to-images'
   | 'capture-studio'
   | 'huawei-lld'
+  | 'huawei-tdf'
+  | 'huawei-initial-config'
+  | 'huawei-batch-ping'
   | 'huawei-reporting'
 
 export interface Tool {
@@ -251,6 +254,21 @@ export const toolLabels: Record<ToolId, { title: string; description: string; hi
     title: 'LLD Script Builder',
     description: 'Ubah LLD XLSX menjadi paket script sesuai template kerja Huawei.',
     hint: 'Preparation hingga rollback',
+  },
+  'huawei-tdf': {
+    title: 'TDF dari LLD',
+    description: 'Susun workbook TDF UPF dengan alamat layanan, gateway, VLAN, dan VRF.',
+    hint: 'Workbook UPF',
+  },
+  'huawei-initial-config': {
+    title: 'Initial Config dari LLD',
+    description: 'Buat initial config UPF untuk VPN, interface logis, hostname, dan lisensi.',
+    hint: 'Script MML',
+  },
+  'huawei-batch-ping': {
+    title: 'Batch Ping',
+    description: 'Buat script NGPING dan workbook hasil terpisah untuk S1U, GN, dan OM.',
+    hint: 'TDF & daftar IP RAN',
   },
   'huawei-reporting': {
     title: 'KPI Reporting',
