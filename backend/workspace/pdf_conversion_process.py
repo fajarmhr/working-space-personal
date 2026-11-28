@@ -1,12 +1,31 @@
-"""Windows process lifetime guard for local PDF workers."""
+"""Launch configuration and Windows process lifetime guard for PDF workers."""
 from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+import os
+from pathlib import Path
 import subprocess
 
 
 MAX_WORKER_MEMORY_BYTES = 1536 * 1024 * 1024
+
+
+def worker_environment(data_directory: Path) -> dict[str, str]:
+    runtime_variables = (
+        "SystemRoot", "SystemDrive", "WINDIR", "PATH", "TEMP", "TMP", "TMPDIR",
+        "USERPROFILE", "HOME", "LOCALAPPDATA", "APPDATA", "ProgramData",
+        "LANG", "LC_ALL", "LC_CTYPE", "RUANG_OCR_TESSDATA",
+    )
+    environment = {name: os.environ[name] for name in runtime_variables if name in os.environ}
+    environment.update(
+        DJANGO_SETTINGS_MODULE="config.pdf_worker_settings",
+        RUANG_DATA_DIR=str(data_directory),
+        PYTHONUNBUFFERED="1",
+        OMP_NUM_THREADS="1",
+        OPENBLAS_NUM_THREADS="1",
+    )
+    return environment
 
 
 class _BasicLimits(ctypes.Structure):

@@ -2,7 +2,7 @@
 name = "ruang-backend"
 version = "0.1.0"
 description = "Local-first personal workspace API"
-requires-python = ">=3.14,<3.15"
+requires-python = ">=3.14.10,<3.15"
 dependencies = [
   "django==5.2.19",
   "django-ninja==1.8.0",
@@ -17,4 +17,5 @@ dependencies = [
 
 [tool.uv]
 package = false
+required-version = ">=0.13.10"
 

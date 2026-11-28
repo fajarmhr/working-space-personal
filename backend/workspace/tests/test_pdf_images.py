@@ -26,7 +26,7 @@ def pdf_bytes(*, encrypted=False, large=False):
         second = document.new_page(width=144, height=72)
         second.draw_rect(pymupdf.Rect(0, 0, 144, 72), color=(0, 0.6, 0), fill=(0, 0.6, 0))
         second.set_rotation(90)
-        options = {"encryption": pymupdf.PDF_ENCRYPT_AES_256, "owner_pw": "fixture-owner", "user_pw": "fixture-user"} if encrypted else {}
+        options = {"encryption": pymupdf.PDF_ENCRYPT_AES_256, "owner_pw": uuid4().hex, "user_pw": uuid4().hex} if encrypted else {}
         return document.tobytes(**options)
 
 
@@ -103,9 +103,11 @@ class PdfImageTests(TestCase):
                 self.assertIn(part, job["error"])
 
     def test_added_image_normalizes_exif_and_preserves_alpha_without_metadata(self):
-        asset = self.add_image(image_bytes(image_format="JPEG", orientation=6), name="rotated.jpg")
+        with patch("workspace.pdf_images_worker.normalize_image", side_effect=AssertionError("decoder ran in the server")):
+            asset = self.add_image(image_bytes(image_format="JPEG", orientation=6), name="rotated.jpg")
         self.assertEqual((asset["width"], asset["height"]), (8, 16))
         path, _ = service.asset_path(asset["job_id"], asset["id"])
+        self.assertFalse((path.parent / "upload.bin").exists())
         with Image.open(path) as image:
             self.assertFalse(image.getexif())
         alpha = self.add_image(image_bytes(mode="RGBA", color=(0, 0, 0, 0)), dpi=600)
@@ -114,6 +116,16 @@ class PdfImageTests(TestCase):
             self.assertEqual(image.mode, "RGBA")
             self.assertEqual(image.getpixel((0, 0))[3], 0)
             self.assertAlmostEqual(image.info["dpi"][0], 600, delta=0.1)
+
+    def test_invalid_image_and_launch_failure_discard_raw_uploads(self):
+        with self.assertRaises(HttpError) as invalid:
+            self.add_image(b"not an image")
+        self.assertEqual(invalid.exception.status_code, 422)
+        with patch.object(service.subprocess, "Popen", side_effect=OSError("fixture cannot launch")):
+            with self.assertRaises(HttpError) as unavailable:
+                self.add_image()
+        self.assertEqual(unavailable.exception.status_code, 503)
+        self.assertFalse(any(service.storage_root().glob("*/upload.bin")))
 
     def test_export_formats_keep_dimensions_dpi_and_transparency_policy(self):
         asset = self.add_image(image_bytes(mode="RGBA", color=(0, 0, 0, 0)), dpi=600)

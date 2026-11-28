@@ -3,9 +3,8 @@ param([switch]$SkipBuild)
 . (Join-Path $PSScriptRoot 'refresh.ps1')
 Set-Location -LiteralPath $script:RuangRoot
 
-if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-    throw 'uv belum terpasang. Pasang dari https://docs.astral.sh/uv/getting-started/installation/ lalu jalankan setup.cmd lagi.'
-}
+$uv = Get-RuangUv
+$pythonVersion = (Get-Content -LiteralPath (Join-Path $script:RuangRoot '.python-version') -Raw).Trim()
 
 $runtimePath = Join-Path $script:RuangRoot '.runtime'
 New-Item -ItemType Directory -Path $runtimePath -Force | Out-Null
@@ -33,7 +32,7 @@ $toolingPath = Join-Path $runtimePath 'tooling'
 if (-not (Test-Path -LiteralPath (Join-Path $toolingPath 'node_modules\pnpm\bin\pnpm.mjs'))) {
     Invoke-RuangNative -Executable $node -Arguments @($npm, 'install', '--prefix', $toolingPath, '--ignore-scripts', '--no-audit', '--no-fund', 'pnpm@12.18.0')
 }
-Invoke-RuangNative -Executable 'uv' -Arguments @('python', 'install', '3.14')
+Invoke-RuangNative -Executable $uv -Arguments @('python', 'install', $pythonVersion)
 Update-RuangInstallation -SkipBuild:$SkipBuild
 $python = Get-RuangPython
 Invoke-RuangNative -Executable $python -Arguments @('backend/manage.py', 'migrate', '--noinput')

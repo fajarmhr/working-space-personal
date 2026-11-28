@@ -68,11 +68,9 @@ function Update-RuangInstallation {
     $ocr = Get-RuangFingerprint -Paths @('scripts/ocr-models.json', 'scripts/setup-ocr.ps1')
 
     if ($state.backendDependencies -ne $backendDependencies -or -not (Test-Path -LiteralPath (Join-Path $script:RuangRoot 'backend/.venv/Scripts/python.exe'))) {
-        if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-            throw 'Pembaruan dependensi Python memerlukan uv. Pasang uv lalu jalankan start.cmd lagi.'
-        }
+        $uv = Get-RuangUv
         Write-Host 'Memperbarui dependensi backend dari lockfile...'
-        Invoke-RuangNative -Executable 'uv' -Arguments @('sync', '--project', 'backend', '--frozen')
+        Invoke-RuangNative -Executable $uv -Arguments @('sync', '--project', 'backend', '--locked')
         $state.backendDependencies = $backendDependencies
         Save-RuangPreparedState $state
     }

@@ -73,9 +73,6 @@ CSRF_COOKIE_HTTPONLY = True
 CSRF_COOKIE_SAMESITE = "Strict"
 CSRF_COOKIE_SECURE = False  # Loopback HTTP; never exposed to the network.
 CSRF_FAILURE_VIEW = "workspace.views.csrf_failure"
-CSRF_TRUSTED_ORIGINS = (
-    ["http://127.0.0.1:5173", "http://localhost:5173"] if DEBUG else []
-)
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"

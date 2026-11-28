@@ -18,6 +18,11 @@ MAX_ROWS = 20_000
 MAX_COLS = 128
 
 
+class _XlsxTreeBuilder(ET.TreeBuilder):
+    def doctype(self, name, public_id, system_id):
+        raise ValueError("DTD/entity XML tidak didukung.")
+
+
 def coordinate(ref: str) -> tuple[int, int]:
     match = re.fullmatch(r"([A-Z]{1,3})([1-9][0-9]*)", ref or "")
     if not match:
@@ -72,11 +77,8 @@ def read_xlsx(data: bytes, *, sheet_names: Collection[str] | None = None) -> lis
 
         def xml(name: str):
             try:
-                raw = archive.read(name)
-                # Reject entities before ElementTree sees the document. OOXML does not need them.
-                if re.search(br"<!\s*(?:DOCTYPE|ENTITY)", raw, re.I):
-                    raise ValueError("DTD/entity XML tidak didukung.")
-                return ET.fromstring(raw)
+                parser = ET.XMLParser(target=_XlsxTreeBuilder())
+                return ET.fromstring(archive.read(name), parser=parser)
             except (KeyError, ET.ParseError, BadZipFile, RuntimeError, OSError) as exc:
                 raise ValueError(f"Bagian XLSX rusak: {name}.") from exc
 
@@ -98,6 +100,7 @@ def read_xlsx(data: bytes, *, sheet_names: Collection[str] | None = None) -> lis
             if missing:
                 raise ValueError(f"Sheet XLSX tidak ditemukan: {', '.join(sorted(missing))}.")
         sheets = []
+        worksheet_targets = set()
         total_cells = 0
         for definition in definitions:
             name = definition.get("name", "")
@@ -109,6 +112,9 @@ def read_xlsx(data: bytes, *, sheet_names: Collection[str] | None = None) -> lis
             target = posixpath.normpath(target.lstrip("/") if target.startswith("/") else posixpath.join("xl", target))
             if not target.startswith("xl/worksheets/"):
                 raise ValueError("Target worksheet XLSX tidak didukung.")
+            if target in worksheet_targets:
+                raise ValueError("Target worksheet XLSX duplikat.")
+            worksheet_targets.add(target)
             root = xml(target)
             cells = {}
             for cell in root.findall(f"{{{MAIN}}}sheetData/{{{MAIN}}}row/{{{MAIN}}}c"):

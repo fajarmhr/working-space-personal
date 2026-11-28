@@ -1,10 +1,11 @@
 # Versi dan keamanan dependensi
 
-Snapshot versi manifest dan runtime lokal: **15 November 2026, Asia/Makassar**. Versi dikunci di manifest/lockfile; tanggal audit dibedakan dari tanggal pemasangan.
+Versi manifest dan runtime lokal diperiksa pada **28 November 2026, Asia/Makassar**.
 
 | Komponen          | Versi yang dipasang |
 | ----------------- | ------------------- |
-| Python            | 3.14.7              |
+| Python            | 3.14.10             |
+| uv                | 0.13.10 atau lebih baru |
 | Django            | 5.2.19 LTS          |
 | Django Ninja      | 1.8.0               |
 | Waitress          | 3.0.2               |
@@ -32,6 +33,8 @@ Pada 15 November 2026, audit penambahan Monaco menemukan advisori pada dependens
 
 ## Hasil audit
 
+- Audit 28 November 2026 memeriksa 138 dependensi frontend lewat registry npm dan 33 paket backend lewat OSV. Kedua pemeriksaan melaporkan nol advisori yang cocok.
+- Runtime Python diperbarui ke 3.14.10, yang menyertakan perbaikan keamanan setelah 3.14.7. Proses pemasangan memerlukan uv 0.13.10 atau lebih baru dan memvalidasi lockfile sebelum memasang paket. [Rilis Python](https://www.python.org/downloads/release/python-31410/) · [Rilis uv](https://github.com/astral-sh/uv/releases/tag/0.13.10)
 - Audit 15 November 2026: pnpm memeriksa **138 dependensi frontend** dan melaporkan **0 advisori**, setelah override DOMPurify 3.4.18.
 - Audit 15 November 2026: pip-audit memeriksa **33 paket backend** dan melaporkan **0 kerentanan yang diketahui**.
 - Runtime Node portable menggantikan penggunaan Node 25 sistem yang sudah tidak didukung.
@@ -53,12 +56,12 @@ Script `scripts/resolve-versions.mjs` adalah alat pemeliharaan untuk mengubah pi
 ## Batas keamanan lokal
 
 - Server hanya bind ke `127.0.0.1`; host serta alamat koneksi diperiksa kembali oleh middleware.
-- Seluruh mutasi API memakai pemeriksaan CSRF Django eksplisit, termasuk penolakan Origin asing.
+- API menolak permintaan browser lintas origin, termasuk dari port loopback lain. Seluruh mutasi memakai pemeriksaan CSRF Django. Vite menonaktifkan CORS dan pemuatan dalam frame.
 - API tidak di-cache, dokumentasi API mati pada mode harian, dan CSP membatasi sumber aset ke aplikasi lokal.
 - Tidak ada login multiuser. Pengguna/proses lain yang sudah memiliki akses komputer tetap berada dalam batas kepercayaan lokal.
-- Secret dihasilkan lokal dan tidak dilacak Git. Data, antrean, runtime, dan backup juga diabaikan Git.
+- Secret Django dibuat secara lokal. Git mengabaikan secret, data, antrean, runtime, dan direktori keluaran. Backup baru menyimpan data workspace tanpa secret Django.
 - PDF dan screenshot disimpan lokal tanpa enkripsi aplikasi di `data/outputs/` dan ikut backup. Tidak ada layanan konversi cloud.
-- Worker PDF memiliki timeout, batas ukuran/halaman, dan pada Windows Job Object dengan batas memori 1,5 GiB. Worker screenshot memantau proses induk dan tidak auto-start.
+- Worker dokumen dan gambar berjalan dengan variabel lingkungan terbatas. Batas ukuran, halaman, dan waktu ditegakkan oleh aplikasi. Windows Job Object membatasi memori worker hingga 1,5 GiB. Worker screenshot memantau proses induk dan tidak mulai secara otomatis.
 - HTTP loopback digunakan untuk pemakaian lokal. Konfigurasi ini harus ditinjau ulang sebelum aplikasi diakses lewat LAN atau internet.
 
 Sumber resmi: [Django releases](https://www.djangoproject.com/download/), [Node releases](https://nodejs.org/en/about/previous-releases), [Ninja CSRF](https://django-ninja.dev/guide/csrf/), [pnpm settings](https://pnpm.io/settings).

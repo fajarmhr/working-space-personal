@@ -9,7 +9,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.pdf_worker_settings")
 
 from workspace.pdf_conversion import (  # noqa: E402
     MAX_PDF_PAGES,

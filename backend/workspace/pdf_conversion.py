@@ -16,6 +16,8 @@ from uuid import UUID, uuid4
 from django.conf import settings
 from ninja.errors import HttpError
 
+from workspace.pdf_conversion_process import worker_environment
+
 
 MAX_PDF_BYTES = 25 * 1024 * 1024
 MAX_PDF_PAGES = 100
@@ -243,12 +245,7 @@ def create_job(upload, mode: str = "editable", *, ocr_mode: str = 'auto', ocr_la
                 "warnings": ["Layout hasil dapat berbeda dari PDF, terutama untuk font, kolom, dan tabel kompleks."],
                 "error": None,
             }, initial=True)
-            environment = os.environ.copy()
-            environment["RUANG_DATA_DIR"] = str(settings.DATA_DIR)
-            environment["RUANG_SECRET_KEY"] = settings.SECRET_KEY
-            environment["PYTHONUNBUFFERED"] = "1"
-            environment["OMP_NUM_THREADS"] = "1"
-            environment["OPENBLAS_NUM_THREADS"] = "1"
+            environment = worker_environment(settings.DATA_DIR)
             if os.name == "nt":
                 environment["RUANG_PDF_START_GATE"] = "1"
             log_file = (directory / "conversion.log").open("ab", buffering=0)

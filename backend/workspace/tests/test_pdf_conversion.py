@@ -115,8 +115,16 @@ class PdfConversionTests(TestCase):
             self.assertEqual(self.client.get(f"/api/pdf/jobs/{job['id']}").json()['ocr_language'], 'ind')
 
     def test_worker_launch_failure_is_a_persisted_actionable_job(self):
-        with patch.object(service.subprocess, "Popen", side_effect=OSError("unavailable")):
+        unrelated_variable = "RUANG_TEST_PARENT_ONLY"
+        with (
+            patch.dict(os.environ, {"RUANG_SECRET_KEY": str(uuid4()), unrelated_variable: str(uuid4())}),
+            patch.object(service.subprocess, "Popen", side_effect=OSError("unavailable")) as launch,
+        ):
             result = self.post(self.upload(b"%PDF-1.7 minimal", "../../contoh.pdf"))
+        environment = launch.call_args.kwargs["env"]
+        self.assertEqual(environment["DJANGO_SETTINGS_MODULE"], "config.pdf_worker_settings")
+        self.assertNotIn("RUANG_SECRET_KEY", environment)
+        self.assertNotIn(unrelated_variable, environment)
         self.assertEqual(result.status_code, 202)
         job = result.json()
         self.assertEqual(job["filename"], "contoh.pdf")
@@ -158,7 +166,7 @@ class PdfConversionTests(TestCase):
         with pymupdf.open() as document:
             document.new_page().insert_text((40, 40), "Secret example")
             document.save(path, encryption=pymupdf.PDF_ENCRYPT_AES_256,
-                          owner_pw="fixture-owner", user_pw="fixture-user")
+                          owner_pw=uuid4().hex, user_pw=uuid4().hex)
         with self.assertRaisesRegex(PdfConversionError, "sandi"):
             inspect_pdf(path)
         with pymupdf.open() as document:

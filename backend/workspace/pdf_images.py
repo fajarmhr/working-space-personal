@@ -16,6 +16,8 @@ from uuid import UUID, uuid4
 from django.conf import settings
 from ninja.errors import HttpError
 
+from workspace.pdf_conversion_process import worker_environment
+
 MAX_PDF_BYTES = 25 * 1024 * 1024
 MAX_ASSET_BYTES = 128 * 1024 * 1024
 MAX_OUTPUT_BYTES = 512 * 1024 * 1024
@@ -24,6 +26,7 @@ MAX_TOTAL_PIXELS = 1_000_000_000
 MAX_SIDE = 8192
 MAX_PAGES = 100
 TIMEOUT_SECONDS = 300
+ASSET_TIMEOUT_SECONDS = 30
 ACTIVE_STATES = {"queued", "running"}
 _lock = threading.RLock()
 _processes: dict[str, subprocess.Popen] = {}
@@ -110,8 +113,9 @@ def public_status(status: dict) -> dict:
     }
 
 
-def fail_job(directory: Path, message: str) -> dict:
-    return write_status(directory, {"state": "failed", "progress": None, "message": "Pemrosesan belum berhasil.", "error": message})
+def fail_job(directory: Path, message: str, *, invalid_input: bool = False) -> dict:
+    return write_status(directory, {"state": "failed", "progress": None, "message": "Pemrosesan belum berhasil.",
+                                    "error": message, "invalid_input": invalid_input})
 
 
 def get_job(identifier: str) -> dict:
@@ -125,6 +129,8 @@ def get_job(identifier: str) -> dict:
                 expired = True
             if expired:
                 status = fail_job(directory, "Pekerjaan terhenti saat server dimulai ulang. Ulangi impor atau ekspor.")
+                if status.get("asset_upload"):
+                    (directory / "upload.bin").unlink(missing_ok=True)
         return public_status(status)
 
 
@@ -157,14 +163,19 @@ def stop_workers():
                     lifetime.close()
 
 
-def _supervise(identifier, directory, process, log_file):
+def _supervise(identifier, directory, process, log_file, completion):
     try:
         try:
-            process.wait(timeout=TIMEOUT_SECONDS)
+            process.wait(timeout=ASSET_TIMEOUT_SECONDS if completion is not None else TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
             _stop(process)
             with _lock:
-                fail_job(directory, "Pemrosesan melewati batas 5 menit. Kurangi DPI atau jumlah halaman.")
+                message = (
+                    "Pemrosesan gambar terlalu lama. Coba gambar yang lebih kecil."
+                    if completion is not None else
+                    "Pemrosesan melewati batas 5 menit. Kurangi DPI atau jumlah halaman."
+                )
+                fail_job(directory, message)
             return
         with _lock:
             if read_status(directory).get("state") in ACTIVE_STATES:
@@ -176,6 +187,11 @@ def _supervise(identifier, directory, process, log_file):
             lifetime = _lifetimes.pop(identifier, None)
             if lifetime is not None:
                 lifetime.close()
+        if completion is not None:
+            try:
+                (directory / "upload.bin").unlink(missing_ok=True)
+            finally:
+                completion.set()
 
 
 def _require_idle():
@@ -192,7 +208,7 @@ def _require_idle():
                 raise HttpError(409, "Satu pekerjaan PDF/gambar masih diproses. Tunggu sampai selesai.")
 
 
-def _new_job(kind: str, filename: str, **details) -> tuple[Path, dict]:
+def _new_job(kind: str, filename: str, *, timeout: int = TIMEOUT_SECONDS, **details) -> tuple[Path, dict]:
     identifier = str(uuid4())
     root = storage_root()
     root.mkdir(parents=True, exist_ok=True)
@@ -201,21 +217,20 @@ def _new_job(kind: str, filename: str, **details) -> tuple[Path, dict]:
     created = timestamp()
     status = write_status(directory, {
         "id": identifier, "kind": kind, "state": "queued", "filename": safe_name(filename),
-        "created_at": created, "deadline_at": (datetime.fromisoformat(created) + timedelta(seconds=TIMEOUT_SECONDS)).isoformat(),
+        "created_at": created, "deadline_at": (datetime.fromisoformat(created) + timedelta(seconds=timeout)).isoformat(),
         "progress": 0, "message": "Menyiapkan pekerjaan gambar.", "error": None, "pages": [], **details,
     }, initial=True)
     return directory, status
 
 
-def _launch(directory: Path, status: dict) -> dict:
+def _launch(directory: Path, status: dict, *, completion: threading.Event | None = None) -> dict:
     global _registered_cleanup
-    environment = os.environ.copy()
-    environment.update(RUANG_DATA_DIR=str(settings.DATA_DIR), RUANG_SECRET_KEY=settings.SECRET_KEY, PYTHONUNBUFFERED="1", OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
+    environment = worker_environment(settings.DATA_DIR)
     if os.name == "nt":
         environment["RUANG_PDF_IMAGES_START_GATE"] = "1"
-    log_file = (directory / "worker.log").open("ab", buffering=0)
-    process = lifetime = None
+    log_file = process = lifetime = None
     try:
+        log_file = (directory / "worker.log").open("ab", buffering=0)
         process = subprocess.Popen(
             [sys.executable, "-m", "workspace.pdf_images_worker", "--job", status["id"]],
             cwd=Path(settings.BASE_DIR), env=environment,
@@ -232,7 +247,7 @@ def _launch(directory: Path, status: dict) -> dict:
         _processes[status["id"]] = process
         if lifetime is not None:
             _lifetimes[status["id"]] = lifetime
-        threading.Thread(target=_supervise, args=(status["id"], directory, process, log_file), name=f"ruang-images-{status['id'][:8]}", daemon=True).start()
+        threading.Thread(target=_supervise, args=(status["id"], directory, process, log_file, completion), name=f"ruang-images-{status['id'][:8]}", daemon=True).start()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         if lifetime is not None:
             lifetime.close()
@@ -242,7 +257,8 @@ def _launch(directory: Path, status: dict) -> dict:
                 process.stdin.close()
         _processes.pop(status["id"], None)
         _lifetimes.pop(status["id"], None)
-        log_file.close()
+        if log_file is not None:
+            log_file.close()
         return public_status(fail_job(directory, "Worker gambar belum dapat dijalankan. Periksa instalasi lokal."))
     if not _registered_cleanup:
         atexit.register(stop_workers)
@@ -314,26 +330,29 @@ def add_asset(upload, dpi: int = 300) -> dict:
         raise HttpError(422, "DPI harus bilangan bulat 75 sampai 600.")
     if upload.size > MAX_ASSET_BYTES:
         raise HttpError(413, "Ukuran gambar maksimal 128 MB.")
-    # Image uploads are bounded before Pillow decoding; PDF imports and batch
-    # exports run in their own native-memory limited worker.
-    from workspace.pdf_images_worker import normalize_image
+    completion = threading.Event()
     with _lock:
         _require_idle()
-        directory, _ = _new_job("import", upload.name, dpi=dpi)
+        directory, status = _new_job("import", upload.name, dpi=dpi, timeout=ASSET_TIMEOUT_SECONDS, asset_upload=True)
         source = directory / "upload.bin"
         try:
             _write_upload(upload, source, MAX_ASSET_BYTES)
-            metadata = normalize_image(source, directory, dpi, safe_name(upload.name))
-            write_status(directory, {"state": "completed", "progress": 100, "pages": [metadata], "message": "Gambar ditambahkan.", "error": None})
-            return public_asset(metadata, directory.name)
-        except ValueError as error:
-            fail_job(directory, str(error))
-            raise HttpError(422, str(error)) from error
-        except HttpError:
-            fail_job(directory, "Unggahan gambar tidak valid.")
-            raise
-        finally:
+        except Exception:
             source.unlink(missing_ok=True)
+            (directory / "status.json").unlink(missing_ok=True)
+            directory.rmdir()
+            raise
+        result = _launch(directory, status, completion=completion)
+        if result["state"] == "failed":
+            source.unlink(missing_ok=True)
+            raise HttpError(503, result["error"])
+
+    if not completion.wait(timeout=ASSET_TIMEOUT_SECONDS + 10):
+        raise HttpError(503, "Pemrosesan gambar terlalu lama. Coba gambar yang lebih kecil.")
+    result = read_status(directory)
+    if result["state"] != "completed":
+        raise HttpError(422 if result.get("invalid_input") else 503, result["error"])
+    return public_asset(result["pages"][0], directory.name)
 
 
 def create_export(pages: list[dict], image_format: str = "png", quality: int = 95, bundle: bool = True, webp_lossless: bool = False) -> dict:

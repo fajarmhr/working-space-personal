@@ -33,7 +33,7 @@ class BackupTests(SimpleTestCase):
                     with self.assertRaises(CommandError):
                         call_command("backup_workspace", output=output, stdout=StringIO())
             with ZipFile(output) as archive:
-                self.assertEqual(set(archive.namelist()), {"workspace.sqlite3", ".secret-key", "files/sample.txt"})
+                self.assertEqual(set(archive.namelist()), {"workspace.sqlite3", "files/sample.txt"})
                 snapshot = root / "restored.sqlite3"
                 snapshot.write_bytes(archive.read("workspace.sqlite3"))
             with closing(sqlite3.connect(snapshot)) as restored:

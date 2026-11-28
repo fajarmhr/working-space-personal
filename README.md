@@ -12,7 +12,7 @@ Klik dua kali **`start.cmd`**, atau dari PowerShell:
 
 Workspace tersedia di **http://127.0.0.1:8000**. Tutup server dengan `Ctrl+C`.
 
-Pada laptop baru atau folder instalasi baru, pasang [uv](https://docs.astral.sh/uv/getting-started/installation/) lalu jalankan setup satu kali:
+Pada laptop baru atau folder instalasi baru, pasang [uv 0.13.10 atau lebih baru](https://docs.astral.sh/uv/getting-started/installation/) lalu jalankan setup satu kali:
 
 ```powershell
 .\setup.cmd
@@ -102,7 +102,9 @@ Buat snapshot database yang konsisten, termasuk ketika SQLite memakai WAL:
 .\backend\.venv\Scripts\python.exe .\backend\manage.py backup_workspace
 ```
 
-Hentikan konversi/sesi native sebelum backup agar berkas hasil tidak berubah selama disalin. ZIP mencakup database, secret, serta isi `data/files/` dan `data/outputs/` jika ada; unduhan yang disimpan browser di luar folder tersebut tidak tercakup.
+Hentikan konversi dan sesi native sebelum backup agar berkas hasil stabil selama disalin. ZIP berisi database dan isi `data/files/` serta `data/outputs/` jika ada. Simpan ZIP di lokasi privat karena bisa berisi dokumen dan konfigurasi jaringan. Django tetap memakai secret lokal yang tersedia atau membuat secret baru saat pertama dijalankan setelah pemulihan. Simpan unduhan browser di luar folder tersebut secara terpisah.
+
+Backup dari versi lama bisa memuat `.secret-key`. Simpan salinan tersebut di penyimpanan privat. Ganti secret Django jika backup lama pernah dibagikan.
 
 Untuk memulihkan, hentikan Ruang, simpan salinan folder `data/` saat ini, lalu ekstrak isi ZIP ke `data/`. Setelah server benar-benar berhenti, hapus file pendamping lama `workspace.sqlite3-wal` dan `workspace.sqlite3-shm` jika masih ada sebelum menyalakan kembali aplikasi. Jangan menimpa database ketika server masih berjalan. Backup tidak berisi dependensi atau antrean pekerjaan yang sedang berlangsung; sesi native tidak dimulai otomatis setelah pemulihan.
 

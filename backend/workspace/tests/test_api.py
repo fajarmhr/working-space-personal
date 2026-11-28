@@ -148,10 +148,40 @@ class WorkspaceApiTests(TestCase):
     def test_local_boundaries_and_unknown_api(self):
         self.assertEqual(self.client.get("/api/health", HTTP_HOST="untrusted.example").status_code, 400)
         self.assertEqual(self.client.get("/api/health", REMOTE_ADDR="192.0.2.9").status_code, 403)
-        self.assertEqual(self.client.get("/api/bootstrap", HTTP_SEC_FETCH_SITE="cross-site").status_code, 403)
         self.assertEqual(self.client.get("/api/not-a-route").status_code, 404)
         self.assertEqual(self.client.get("/api").status_code, 404)
         self.assertEqual(self.client.get("/assets/not-a-file.js").status_code, 404)
+
+    def test_api_reads_reject_cross_origin_browser_requests(self):
+        for headers in (
+            {"HTTP_SEC_FETCH_SITE": "cross-site"},
+            {"HTTP_SEC_FETCH_SITE": "same-site"},
+            {"HTTP_ORIGIN": "http://127.0.0.1:5173"},
+            {"HTTP_ORIGIN": "null"},
+        ):
+            with self.subTest(headers=headers):
+                response = self.client.get("/api/bootstrap", **headers)
+                self.assertEqual(response.status_code, 403)
+                self.assertNotIn("ruang_csrf", response.cookies)
+
+    def test_same_origin_browser_requests_work_on_local_hosts_and_vite(self):
+        for host in ("127.0.0.1:8000", "localhost:8000", "127.0.0.1:5173", "localhost:5173"):
+            with self.subTest(host=host):
+                client = Client(enforce_csrf_checks=True, HTTP_HOST=host)
+                response = client.get("/api/bootstrap", HTTP_SEC_FETCH_SITE="same-origin")
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    client.put(
+                        "/api/note",
+                        data=json.dumps({"content": "safe"}),
+                        content_type="application/json",
+                        HTTP_X_CSRFTOKEN=response.json()["csrf_token"],
+                        HTTP_ORIGIN=f"http://{host}",
+                        HTTP_SEC_FETCH_SITE="same-origin",
+                    ).status_code,
+                    200,
+                )
+        self.assertEqual(self.client.get("/api/health", HTTP_SEC_FETCH_SITE="none").status_code, 200)
 
     @override_settings(DEBUG=False)
     def test_daily_mode_has_security_headers_and_no_public_schema(self):

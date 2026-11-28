@@ -11,7 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.pdf_worker_settings")
 
 from workspace import pdf_images as service
 
@@ -190,14 +190,21 @@ def run_job(identifier: str):
     try:
         service.write_status(directory, {"state": "running", "message": "Memproses gambar halaman.", "progress": 0})
         status = service.read_status(directory)
-        if status["kind"] == "import":
+        if status.get("asset_upload"):
+            source = directory / "upload.bin"
+            if source.is_symlink() or not source.resolve().is_relative_to(directory):
+                raise ValueError("Lokasi sumber gambar tidak valid.")
+            metadata = normalize_image(source, directory, status["dpi"], status["filename"])
+            service.write_status(directory, {"state": "completed", "progress": 100, "pages": [metadata],
+                                             "message": "Gambar ditambahkan.", "error": None})
+        elif status["kind"] == "import":
             render_pdf(directory, status)
         elif status["kind"] == "export":
             export_images(directory, status)
         else:
             raise ValueError("Jenis pekerjaan gambar tidak didukung.")
     except ValueError as error:
-        service.fail_job(directory, str(error))
+        service.fail_job(directory, str(error), invalid_input=True)
     except Exception:
         traceback.print_exc()
         service.fail_job(directory, "Pemrosesan gambar belum berhasil. Kurangi DPI atau jumlah halaman lalu coba lagi.")

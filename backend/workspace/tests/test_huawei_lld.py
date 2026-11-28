@@ -1,6 +1,7 @@
 """Synthetic fixtures: no customer LLD, addresses or credentials are committed."""
 from io import BytesIO
 import unittest
+from uuid import uuid4
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -71,7 +72,7 @@ def fixture(overrides=None, extra=None):
 def options(data=None, **changes):
     data = data or fixture()
     names = inspect_workbook(data)["interfaces"]["UPFLAB01"]
-    return {"node": "UPFLAB01", "extension": "ini", "bgp_password": "synthetic-test", "baseline_confirmed": True, "interface_names": dict.fromkeys(names) | {name: name for name in names}, **changes}
+    return {"node": "UPFLAB01", "extension": "ini", "bgp_password": uuid4().hex, "baseline_confirmed": True, "interface_names": dict.fromkeys(names) | {name: name for name in names}, **changes}
 
 
 def cleanup():
@@ -148,6 +149,30 @@ class HuaweiLldTests(unittest.TestCase):
     def test_shared_physical_port_cannot_belong_to_two_trunks(self):
         with self.assertRaisesRegex(ValueError, "dua trunk"):
             inspect_workbook(fixture({(1, 5, 4): "200GE 1/0/1"}))
+
+    def test_dtd_is_rejected_regardless_of_xml_encoding(self):
+        xml = '<!DOCTYPE Relationships><Relationships/>'
+        for encoding in ("utf-8", "utf-16"):
+            with self.subTest(encoding=encoding), self.assertRaisesRegex(ValueError, "DTD/entity"):
+                read_xlsx(fixture(extra={"extra.rels": xml.encode(encoding)}))
+        valid_xml = '<Relationships/>'.encode("utf-16")
+        self.assertEqual(len(read_xlsx(fixture(extra={"extra.rels": valid_xml}))), 2)
+
+    def test_ipv6_scope_ids_are_rejected_in_script_inputs(self):
+        source = read_xlsx(fixture())[0].value(5, 10)
+        with self.assertRaisesRegex(ValueError, "alamat IPv6 tidak valid"):
+            inspect_workbook(fixture({(1, 5, 10): f"{source}%lab"}))
+
+    def test_worksheet_parts_cannot_be_shared_by_two_sheets(self):
+        rebuilt = BytesIO()
+        with ZipFile(BytesIO(fixture())) as source, ZipFile(rebuilt, "w", ZIP_DEFLATED) as target:
+            for name in source.namelist():
+                content = source.read(name)
+                if name == "xl/_rels/workbook.xml.rels":
+                    content = content.replace(b"worksheets/sheet2.xml", b"/xl/worksheets/sheet1.xml")
+                target.writestr(name, content)
+        with self.assertRaisesRegex(ValueError, "Target worksheet XLSX duplikat"):
+            read_xlsx(rebuilt.getvalue())
 
     def test_uncached_formula_xml_entity_external_relationship_and_path_fail(self):
         with self.assertRaises(ValueError):

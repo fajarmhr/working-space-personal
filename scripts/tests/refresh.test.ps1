@@ -13,12 +13,12 @@ function Write-Fixture([string]$relative, [string]$content) {
 }
 function Get-RuangNode { return 'fixture-node' }
 function Get-RuangPnpm { return 'fixture-pnpm' }
-function uv { }
+function Get-RuangUv { return 'fixture-uv' }
 function Invoke-RuangNative {
     param([string]$Executable, [string[]]$Arguments)
-    if ($Executable -eq 'uv') {
+    if ($Executable -eq 'fixture-uv') {
         $global:RuangRefreshCalls += 'backend'
-        Assert (($Arguments -join ' ') -eq 'sync --project backend --frozen') 'Backend must use frozen sync.'
+        Assert (($Arguments -join ' ') -eq 'sync --project backend --locked') 'Backend must validate its lockfile.'
         Write-Fixture 'backend/.venv/Scripts/python.exe' 'fixture'
     } elseif ($Arguments -contains 'install') {
         $global:RuangRefreshCalls += 'install'

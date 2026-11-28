@@ -25,11 +25,11 @@ Render menggunakan `Page.get_pixmap(dpi=...)`, yang menulis density pada hasil P
 - Setiap halaman/gambar maksimal 40 megapiksel dan sisi 8.192 piksel. Bila DPI menghasilkan raster yang lebih besar, aplikasi meminta DPI lebih rendah; aplikasi tidak diam-diam menurunkan resolusi.
 - Satu pekerjaan import/export maksimal 1 gigapiksel total dan 512 MB hasil. Pecah koleksi menjadi beberapa ekspor jika diperlukan.
 - Gambar tambahan/hasil edit menerima PNG, JPEG, dan WebP maksimal 128 MB, dengan batas dimensi yang sama. EXIF orientation dinormalisasi, metadata sumber dihapus, dan aset disimpan ulang sebagai PNG.
-- Hanya satu pekerjaan PDF-gambar aktif. Render PDF dan ekspor batch menggunakan proses terpisah dengan batas 300 detik. Windows Job Object membatasi worker pada 1,5 GiB dan menghentikannya ketika backend berhenti.
+- Hanya satu pekerjaan PDF-gambar aktif. Proses terpisah menangani render PDF dan ekspor batch dengan batas 300 detik, serta normalisasi gambar unggahan dengan batas 30 detik. Windows Job Object membatasi worker pada 1,5 GiB dan menghentikannya ketika backend berhenti.
 
 ## Penyimpanan dan API
 
-Sumber, raster, thumbnail, status, dan hasil ekspor disimpan lokal di `data/outputs/pdf-images/<uuid>/`. Lokasi ini mengikuti backup `data/outputs/` dan diabaikan Git. Menutup panel atau menghapus halaman dari koleksi tidak menghapus sumber di disk. Berkas berisi isi dokumen pengguna dan mengikuti perlindungan akun/disk Windows. Hentikan pekerjaan sebelum backup atau pembersihan manual ketika aplikasi berhenti.
+PDF sumber, raster, thumbnail, status, dan hasil ekspor disimpan lokal di `data/outputs/pdf-images/<uuid>/`. Berkas gambar mentah dihapus setelah pekerjaan normalisasi selesai. Lokasi ini mengikuti backup `data/outputs/` dan diabaikan Git. Menutup panel atau menghapus halaman dari koleksi tidak menghapus sumber di disk. Berkas berisi isi dokumen pengguna dan mengikuti perlindungan akun/disk Windows. Hentikan pekerjaan sebelum backup atau pembersihan manual ketika aplikasi berhenti.
 
 API hanya menerima ID UUID, tidak menerima path filesystem. Seluruh mutasi mengikuti CSRF dan batas loopback aplikasi.
 

@@ -34,9 +34,6 @@ class Command(BaseCommand):
                     source.backup(target)
                 with ZipFile(output, mode="x", compression=ZIP_DEFLATED) as archive:
                     archive.write(snapshot, "workspace.sqlite3")
-                    secret = settings.DATA_DIR / ".secret-key"
-                    if secret.is_file():
-                        archive.write(secret, ".secret-key")
                     for folder in ("files", "outputs"):
                         root = settings.DATA_DIR / folder
                         if root.is_dir():

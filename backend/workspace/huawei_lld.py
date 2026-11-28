@@ -4,7 +4,7 @@ No workbook code, supplied template code, shell or device connections are execut
 """
 from dataclasses import dataclass
 from hashlib import sha256
-from ipaddress import ip_address, ip_interface, ip_network
+from ipaddress import IPv6Address, ip_address, ip_interface, ip_network
 import re
 
 from workspace.huawei_xlsx import Sheet, read_xlsx
@@ -36,7 +36,7 @@ def number(text, label, minimum=1, maximum=4_294_967_295):
 def address(text: str, version: int, label: str) -> str:
     try:
         value = ip_address(text)
-        if value.version != version:
+        if value.version != version or (isinstance(value, IPv6Address) and value.scope_id is not None):
             raise ValueError()
     except ValueError as exc:
         raise ValueError(f"{label}: alamat IPv{version} tidak valid.") from exc

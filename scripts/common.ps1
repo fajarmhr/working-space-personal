@@ -20,6 +20,14 @@ function Get-RuangPnpm {
     return $manager
 }
 
+function Get-RuangUv {
+    $local = Join-Path $script:RuangRoot '.runtime\tooling\uv.exe'
+    if (Test-Path -LiteralPath $local -PathType Leaf) { return $local }
+    $command = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue
+    if (-not $command) { throw 'Pasang uv 0.13.10 atau lebih baru dari https://docs.astral.sh/uv/getting-started/installation/.' }
+    return $command.Source
+}
+
 function Get-RuangPython {
     $interpreter = Join-Path $script:RuangRoot 'backend\.venv\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $interpreter)) { throw 'Environment Python belum tersedia. Jalankan setup.cmd terlebih dahulu.' }
