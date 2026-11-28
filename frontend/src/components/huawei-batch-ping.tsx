@@ -7,10 +7,10 @@ import { Button } from './ui/button'
 
 type Service = HuaweiBatchPingOptions['service']
 type Format = HuaweiBatchPingOptions['format']
-type Settings = Pick<HuaweiBatchPingOptions, 'source_ip' | 'vpn'>
+type Settings = { address: string; vpn: string }
 
 const services = ['s1u', 'gn', 'om'] as const
-const emptySettings = { source_ip: '', vpn: '' }
+const emptySettings = { address: '', vpn: '' }
 const maxFileBytes = 10 * 1024 * 1024
 
 function BatchPingFileField({
@@ -184,12 +184,12 @@ export default function HuaweiBatchPing({
 
       function detected(service: Service): Settings {
         const { source_ips, vpn } = report.services[service]
-        return { source_ip: service === 'om' ? '' : (source_ips[0] ?? ''), vpn }
+        return { address: service === 'om' ? '' : (source_ips[0] ?? ''), vpn }
       }
 
       setInspection(report)
       setSettings({ s1u: detected('s1u'), gn: detected('gn'), om: detected('om') })
-      setStatus('Berkas siap. Periksa IP sumber dan VPN tiap layanan.')
+      setStatus('Berkas siap. Periksa pengaturan tiap layanan.')
     } catch (caught) {
       if (request !== revision.current) return
       setStatus('')
@@ -215,14 +215,15 @@ export default function HuaweiBatchPing({
     const submitter = (event.nativeEvent as SubmitEvent).submitter
     const format: Format =
       submitter instanceof HTMLButtonElement && submitter.value === 'txt' ? 'txt' : 'xlsx'
-    const source_ip = settings[service].source_ip.trim()
-    const vpn = settings[service].vpn.trim()
-    const hasOmSources = service === 'om' && inspection.services.om.source_ips.length > 0
-    if (!source_ip && !hasOmSources) {
-      setError(`Isi IP sumber ${service.toUpperCase()}.`)
+    const isOm = service === 'om'
+    const address = settings[service].address.trim()
+    const vpn = isOm ? '' : settings[service].vpn.trim()
+    const hasOmTargets = isOm && inspection.services.om.source_ips.length > 0
+    if (!address && !hasOmTargets) {
+      setError(isOm ? 'Isi IP tujuan OM.' : `Isi IP sumber ${service.toUpperCase()}.`)
       return
     }
-    if (!vpn) {
+    if (!isOm && !vpn) {
       setError(`Isi nama VPN ${service.toUpperCase()}.`)
       return
     }
@@ -232,7 +233,13 @@ export default function HuaweiBatchPing({
     setError('')
     setStatus(`Menyiapkan berkas ${service.toUpperCase()}…`)
     try {
-      const output = await api.huaweiBatchPingDownload(tdf, ran, { service, source_ip, vpn, format })
+      const output = await api.huaweiBatchPingDownload(tdf, ran, {
+        service,
+        // The existing API field carries the destination override for OM.
+        source_ip: address,
+        vpn,
+        format,
+      })
       if (request !== revision.current) return
       downloadHuaweiBlob(output.blob, output.name)
       setStatus(`Unduhan ${output.name} dimulai.`)
@@ -329,11 +336,13 @@ export default function HuaweiBatchPing({
           <div className="grid min-w-0 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
             {services.map((service) => {
               const label = service.toUpperCase()
+              const isOm = service === 'om'
               const { source_ips, source_subnets, vpn_suggestions, destination_count } =
                 inspection.services[service]
-              const hasOmSources = service === 'om' && source_ips.length > 0
-              const sourceHelp = hasOmSources
-                ? `Kosongkan untuk memakai semua ${source_ips.length} IP sumber dari TDF. Pilih atau ketik satu IP untuk menggantinya.`
+              const hasOmTargets = isOm && source_ips.length > 0
+              const canExport = isOm || destination_count > 0
+              const addressHelp = hasOmTargets
+                ? 'Kosongkan untuk memakai semua IP dari kolom Local Service IP. Pilih atau ketik satu IP untuk menggantinya.'
                 : source_subnets.length
                   ? `Subnet di TDF · ${source_subnets.join(' · ')}`
                   : undefined
@@ -349,34 +358,44 @@ export default function HuaweiBatchPing({
                   className="min-w-0 rounded-[28px] border border-border bg-surface p-5"
                 >
                   <fieldset
-                    disabled={working !== null || destination_count === 0}
+                    disabled={working !== null || !canExport}
                     className="space-y-4"
                   >
                     <legend className="text-sm font-medium">{label}</legend>
                     <p className="text-xs text-muted-foreground">
                       {destination_count
-                        ? `${destination_count} IP tujuan`
-                        : service === 's1u' && !ran
-                          ? 'Tambahkan daftar IP RAN untuk S1U.'
-                          : 'IP tujuan belum tersedia.'}
+                        ? `${destination_count} IP tujuan${isOm ? ' dari TDF' : ''}`
+                        : isOm
+                          ? 'Isi satu IP tujuan OM secara manual.'
+                          : service === 's1u' && !ran
+                            ? 'Tambahkan daftar IP RAN untuk S1U.'
+                            : 'IP tujuan belum tersedia.'}
                     </p>
-                    {destination_count > 0 && (
+                    {canExport && (
                       <>
+                        {isOm && (
+                          <p className="text-xs leading-5 text-muted-foreground">
+                            Hubungkan PC ke VPN, lalu jalankan perintah <code>ping</code> dari
+                            berkas di CMD atau PowerShell.
+                          </p>
+                        )}
                         <BatchPingTextField
-                          label="IP sumber (IPv4)"
-                          value={settings[service].source_ip}
+                          label={isOm ? 'IP tujuan (IPv4)' : 'IP sumber (IPv4)'}
+                          value={settings[service].address}
                           suggestions={source_ips}
-                          required={!hasOmSources}
-                          help={sourceHelp}
-                          onChange={(source_ip) => update(service, { source_ip })}
+                          required={!hasOmTargets}
+                          help={addressHelp}
+                          onChange={(address) => update(service, { address })}
                         />
-                        <BatchPingTextField
-                          label="VPN"
-                          value={settings[service].vpn}
-                          suggestions={suggestions}
-                          help="Isi nama VPN pada perangkat. VRF Datacom dari TDF tersedia sebagai referensi."
-                          onChange={(vpn) => update(service, { vpn })}
-                        />
+                        {!isOm && (
+                          <BatchPingTextField
+                            label="VPN"
+                            value={settings[service].vpn}
+                            suggestions={suggestions}
+                            help="Isi nama VPN pada perangkat. VRF Datacom dari TDF tersedia sebagai referensi."
+                            onChange={(vpn) => update(service, { vpn })}
+                          />
+                        )}
                         <div className="flex flex-wrap gap-2">
                           <Button
                             type="submit"
@@ -387,7 +406,7 @@ export default function HuaweiBatchPing({
                             <DownloadSimple size={16} aria-hidden />
                             Unduh Excel
                           </Button>
-                          {service === 'om' && (
+                          {isOm && (
                             <Button
                               type="submit"
                               size="sm"

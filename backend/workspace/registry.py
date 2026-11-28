@@ -137,7 +137,7 @@ TOOLS = (
     },
     {
         "id": "huawei-batch-ping", "title": "Batch Ping",
-        "description": "Susun script NGPING untuk S1U, GN, dan OM dari TDF dan daftar IP RAN.",
+        "description": "Buat NGPING untuk S1U dan GN, serta ping Windows untuk OM.",
         "category": "developer", "execution": "hybrid",
     },
     {

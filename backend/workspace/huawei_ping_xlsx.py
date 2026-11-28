@@ -12,17 +12,18 @@ SHEET_NAMES = {"s1u": "PING S1U Script", "gn": "PING GN Script", "om": "PING OM 
 HEADERS = ("Source IP", "Dest IP", "Vrf", "Script", "Result", "Status")
 WIDTHS = (23, 23, 21, 64, 31, 11, 3, 12, 10, 14)
 RESULT_FIELDS = ("source_ip", "destination_ip", "vpn", "command")
-PACKET_LOSS = "% PACKET LOSS"
 WHITESPACE = str.maketrans("\r\n\t", "   ")
 
 
-def _result_state(raw: str) -> tuple[str, float | None, str]:
+def _result_state(raw: str, marker: str, windows: bool) -> tuple[str, float | None, str]:
     normalized = re.sub(r" +", " ", raw.translate(WHITESPACE)).strip(" ").upper()
     if normalized in {"OK", "NOK"}:
         return normalized, None, normalized
-    before, marker, after = normalized.partition(PACKET_LOSS)
+    before, found, after = normalized.partition(marker)
     token = before[-64:].strip().rsplit(" ", 1)[-1]
-    if not marker or PACKET_LOSS in after or not re.fullmatch(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)", token):
+    if windows:
+        token = token.removeprefix("(")
+    if not found or marker in after or not re.fullmatch(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)", token):
         return normalized, None, ""
     loss = float(token)
     status = ("OK" if loss == 0 else "NOK") if 0 <= loss <= 100 else ""
@@ -37,8 +38,9 @@ def _formula_cell(row: ET.Element, ref: str, formula: str, value: str | int | fl
     _add(cell, "v").text = cached_value
 
 
-def _result_formulas(row: ET.Element, index: int, raw: str) -> str:
-    normalized, loss, status = _result_state(raw)
+def _result_formulas(row: ET.Element, index: int, raw: str, windows: bool) -> str:
+    marker = "% LOSS" if windows else "% PACKET LOSS"
+    normalized, loss, status = _result_state(raw, marker, windows)
     result, clean, metric = f"E{index}", f"K{index}", f"L{index}"
     _formula_cell(
         row, f"F{index}",
@@ -51,32 +53,39 @@ def _result_formulas(row: ET.Element, index: int, raw: str) -> str:
         f'UPPER(TRIM(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE({result},CHAR(13)," "),CHAR(10)," "),CHAR(9)," ")))',
         normalized, 0,
     )
-    position = f'SEARCH("{PACKET_LOSS}",{clean})'
+    position = f'SEARCH("{marker}",{clean})'
     tail = f"TRIM(RIGHT(LEFT({clean},{position}-1),64))"
-    token = f'TRIM(RIGHT(SUBSTITUTE({tail}," ",REPT(" ",64)),64))'
+    # The prefix keeps bare numeric input textual through SUBSTITUTE.
+    token = f'TRIM(RIGHT(SUBSTITUTE("x "&{tail}," ",REPT(" ",64)),64))'
+    if windows:
+        token = f'IF(LEFT({token},1)="(",MID({token},2,64),{token})'
     _formula_cell(
         row, metric,
-        f'IFERROR(IF(OR({position}=1,IFERROR(SEARCH("{PACKET_LOSS}",{clean},{position}+1),0)>0,'
+        f'IFERROR(IF(OR(LEN({token})=0,IFERROR(SEARCH("{marker}",{clean},{position}+1),0)>0,'
         f'RIGHT({tail},1)="%"),"",_xlfn.NUMBERVALUE({token},".",CHAR(1))),"")',
         loss, 0,
     )
     return status
 
 
-def _worksheet(rows: list[dict]) -> ET.Element:
+def _worksheet(kind: str, rows: list[dict]) -> ET.Element:
+    windows = kind == "om"
     sheet = ET.Element("worksheet", xmlns=MAIN)
     view = _add(_add(sheet, "sheetViews"), "sheetView", workbookViewId=0, showGridLines=0)
     _add(view, "pane", ySplit=1, topLeftCell="A2", activePane="bottomLeft", state="frozen")
     _add(view, "selection", pane="bottomLeft", activeCell="A2", sqref="A2")
     _add(sheet, "sheetFormatPr", defaultRowHeight=30)
     columns = _add(sheet, "cols")
-    for index, width in enumerate(WIDTHS, start=1):
-        _add(columns, "col", min=index, max=index, width=width, customWidth=1)
+    widths = (*WIDTHS[:3], 28, *WIDTHS[4:]) if windows else WIDTHS
+    for index, width in enumerate(widths, start=1):
+        _add(columns, "col", min=index, max=index, width=width, customWidth=1,
+             **({"hidden": 1} if windows and index == 3 else {}))
     # Keep calculated normalization visible through Excel's Unhide command.
     _add(columns, "col", min=11, max=12, width=16, customWidth=1, hidden=1)
     body = _add(sheet, "sheetData")
     header = _add(body, "row", r=1, ht=23, customHeight=1)
-    for column, text in zip("ABCDEFHIJKL", (*HEADERS, "Result", "Count", "Percentage", "Normalized result", "Packet loss"), strict=True):
+    headings = ("Source", *HEADERS[1:]) if windows else HEADERS
+    for column, text in zip("ABCDEFHIJKL", (*headings, "Result", "Count", "Percentage", "Normalized result", "Packet loss"), strict=True):
         inline_cell(header, f"{column}1", text, 1)
 
     statuses: Counter[str] = Counter()
@@ -94,7 +103,7 @@ def _worksheet(rows: list[dict]) -> ET.Element:
             if not isinstance(raw, str):
                 raise ValueError("Hasil ping harus berupa teks.")
             inline_cell(row, f"E{index}", raw, 3)
-            statuses[_result_formulas(row, index, raw)] += 1
+            statuses[_result_formulas(row, index, raw, windows)] += 1
 
     completed = statuses["OK"] + statuses["NOK"]
     for index, status in enumerate(("OK", "NOK", "Pending"), start=2):
@@ -163,4 +172,4 @@ def write_ping_xlsx(kind: str, rows: list[dict]) -> bytes:
         raise ValueError("Pilih interface ping S1U, GN, atau OM.")
     if not rows or len(rows) > 1_048_575:
         raise ValueError("Jumlah baris hasil ping harus 1–1.048.575.")
-    return write_workbook([(SHEET_NAMES[kind], _worksheet(rows))], _styles(), recalculate=True)
+    return write_workbook([(SHEET_NAMES[kind], _worksheet(kind, rows))], _styles(), recalculate=True)

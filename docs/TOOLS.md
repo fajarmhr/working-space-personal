@@ -25,7 +25,7 @@ Semua 18 tools personal berjalan lokal. Huawei workspace opsional menyediakan ge
 | LLD Script Builder | XLSX ke dua script initial UPF | Huawei workspace opsional; maksimal 10 MB, dua sheet sesuai template. Nama interface manual, ekspor TXT/INI/ZIP, preview empat tahap dan kebutuhan baseline/cleanup yang belum lengkap. |
 | TDF dari LLD | LLD XLSX ke TDF UPF | Isi Local NE, Location, dan Local Operator atau pakai nilai bawaan. Ekspor XLSX dengan sheet IP Pool kosong bernama sesuai Local NE. |
 | Initial Config dari LLD | LLD XLSX ke konfigurasi awal UPF | Atur hostname dan pilihan interface, tinjau MML, lalu unduh sebagai TXT, INI, CONF, atau CFG. |
-| Batch Ping | TDF dan daftar IP RAN ke script NGPING | Ekspor satu XLSX per layanan S1U, GN, atau OM. OM juga mendukung TXT. |
+| Batch Ping | NGPING S1U/GN dan ping Windows OM | Ekspor satu XLSX per layanan. OM juga mendukung TXT. |
 | KPI Reporting Studio | Draft pipeline monitoring U2020 | Belum aktif; simpan draft sumber KPI, schedule, email/Telegram per profil, referensi secret, dan checklist integrasi. Tidak melakukan login, render grafik, menjadwalkan, atau mengirim pesan. |
 
 ## Batch Ping Huawei
@@ -34,9 +34,9 @@ Unggah TDF XLSX dan, untuk S1U, daftar IPv4 RAN dalam TXT, CSV, atau XLSX. Ukura
 
 - **S1U** memakai IP sumber pertama dari baris S1U di sheet `TDF` dan tujuan dari daftar RAN. Default VPN `VRF_S1` berlaku pada tujuan tanpa VPN. Setiap perintah memakai dua paket sesuai contoh Batam.
 - **GN** memakai IP sumber pertama dan semua tujuan dari bagian Gn di sheet `TDF`. Default VPN mengikuti contoh `VRF_Gn`.
-- **OM** memakai `Datacom VRF Name` sebagai VPN awal dan membuat semua kombinasi IP sumber dan tujuan dari bagian OM. Untuk CIDR, alat mengambil IP sebelum slash. Entri berupa rentang awal–akhir dilewati.
+- **OM** membuat satu perintah `ping <IPv4>` per IP di `Local Service IP` pada bagian OM. Untuk CIDR, alat mengambil IP sebelum slash. Entri berupa rentang awal–akhir dilewati. Hubungkan komputer ke VPN, lalu jalankan perintah di CMD atau PowerShell. Isi satu IP tujuan manual untuk menguji alamat tertentu.
 
-IP sumber dan VPN dapat diubah per layanan. Unduh XLSX terpisah untuk tiap layanan atau TXT untuk OM. Satu ekspor memuat hingga 10.000 perintah. Masukkan `OK`, `NOK`, atau hasil seperti `0.00% packet loss` di kolom **Result**. Filter **Status** menampilkan OK untuk 0% loss dan NOK untuk loss di atas 0%. Persentase memakai jumlah hasil OK dan NOK sebagai penyebut. Sel kosong atau hasil yang belum dikenali dihitung sebagai Pending.
+IP sumber dan VPN S1U/GN dapat diubah. Unduh XLSX terpisah untuk tiap layanan atau TXT untuk OM. Satu ekspor memuat hingga 10.000 perintah. Masukkan `OK`, `NOK`, atau hasil ping di kolom **Result**, misalnya `0.00% packet loss` untuk NGPING atau `(0% loss)` untuk Windows. Filter **Status** menampilkan OK untuk 0% loss dan NOK untuk loss di atas 0%. Persentase memakai jumlah hasil OK dan NOK sebagai penyebut. Sel kosong atau hasil yang belum dikenali dihitung sebagai Pending.
 
 ## Pencarian global
 

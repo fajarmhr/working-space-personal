@@ -34,6 +34,8 @@ class HuaweiPingWorkbookTests(unittest.TestCase):
                 self.assertEqual(sheet.find("{*}autoFilter").get("ref"), "A1:F2")
                 self.assertEqual(sheet.find(".//{*}pane").get("state"), "frozen")
                 cells = {cell.get("r"): cell for cell in sheet.findall(".//{*}c")}
+                if kind != "om":
+                    self.assertEqual(cells["A1"].findtext("{*}is/{*}t"), "Source IP")
                 self.assertEqual(cells["D2"].findtext("{*}is/{*}t"), BASE_ROW["command"])
                 self.assertEqual(cells["E2"].findtext("{*}is/{*}t"), "")
                 self.assertEqual(cells["F2"].findtext("{*}v"), "")
@@ -41,6 +43,26 @@ class HuaweiPingWorkbookTests(unittest.TestCase):
                 self.assertEqual(cells["J2"].findtext("{*}v"), "")
                 percent_style = int(cells["J2"].get("s"))
                 self.assertEqual(styles.find("{*}cellXfs")[percent_style].get("numFmtId"), "10")
+
+    def test_om_workbook_uses_windows_command_and_loss_summary(self):
+        row = {**BASE_ROW, "source_ip": "PC Windows", "vpn": "", "command": "ping 198.51.100.20"}
+        summaries = [
+            "Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),",
+            "Packets: Sent = 4, Received = 3, Lost = 1 (25% loss),",
+            "100% loss",
+            "(% loss)",
+            "OK",
+        ]
+        _, sheet, _ = workbook_parts("om", [{**row, "result": raw} for raw in summaries])
+        cells = {cell.get("r"): cell for cell in sheet.findall(".//{*}c")}
+        self.assertEqual(sheet.find(".//{*}col[@min='3']").get("hidden"), "1")
+        self.assertEqual(sheet.find("{*}autoFilter").get("ref"), "A1:F6")
+        for address, value in {"A1": "Source", "A2": "PC Windows", "B2": "198.51.100.20", "D2": row["command"]}.items():
+            self.assertEqual(cells[address].findtext("{*}is/{*}t"), value)
+        self.assertIn('SEARCH("% LOSS",K2)', cells["L2"].findtext("{*}f"))
+        self.assertEqual([cells[f"F{row}"].findtext("{*}v") for row in range(2, 7)], ["OK", "NOK", "NOK", "", "OK"])
+        self.assertEqual(cells["J2"].findtext("{*}v"), "0.5")
+        self.assertEqual(cells["I4"].findtext("{*}v"), "1")
 
     def test_recognizes_only_valid_results_and_maintains_summary_formulas(self):
         samples = [

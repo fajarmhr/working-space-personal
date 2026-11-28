@@ -267,7 +267,7 @@ export const toolLabels: Record<ToolId, { title: string; description: string; hi
   },
   'huawei-batch-ping': {
     title: 'Batch Ping',
-    description: 'Buat script NGPING dan workbook hasil terpisah untuk S1U, GN, dan OM.',
+    description: 'Buat NGPING untuk S1U dan GN, serta ping Windows untuk OM.',
     hint: 'TDF & daftar IP RAN',
   },
   'huawei-reporting': {

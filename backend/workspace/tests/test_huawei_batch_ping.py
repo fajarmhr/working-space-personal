@@ -21,7 +21,7 @@ def tdf_upload():
         ("UPFLAB01", "Gn", "192.0.2.20/32", "DATACOM_GN", "198.51.100.2"),
         ("UPFLAB01", "", "", "", "198.51.100.3"),
         ("UPFLAB01", "Gn (N4)", "192.0.2.30/32", "DATACOM_N4", "198.51.100.4"),
-        ("UPFLAB01", "OM", "203.0.113.0/29\n203.0.113.8/29", "LAB_OM", "198.51.100.6\n198.51.100.7/28"),
+        ("UPFLAB01", "OM", "203.0.113.0/29\n203.0.113.8/29", "LAB_OM", "300.51.100.6"),
     )
     for number, values in enumerate(rows, start=1):
         row = add_element(body, "row", r=number)
@@ -60,8 +60,11 @@ class HuaweiBatchPingApiTests(TestCase):
         self.assertEqual(report["Cache-Control"], "no-store")
         self.assertEqual(report.json()["services"]["s1u"]["source_ips"], ["192.0.2.10", "192.0.2.11"])
         self.assertEqual(report.json()["services"]["gn"]["destination_count"], 2)
-        self.assertEqual(report.json()["services"]["om"]["source_ips"], ["203.0.113.0", "203.0.113.8"])
-        self.assertEqual(report.json()["services"]["om"]["vpn"], "LAB_OM")
+        om = report.json()["services"]["om"]
+        self.assertEqual(om["source_ips"], ["203.0.113.0", "203.0.113.8"])
+        self.assertEqual(om["destination_count"], 2)
+        self.assertEqual(om["vpn"], "")
+        self.assertEqual(om["vpn_suggestions"], [])
         self.assertEqual(Activity.objects.count(), 0)
 
     def test_s1u_exports_separate_workbook_and_honors_per_target_vpn(self):
@@ -89,18 +92,35 @@ class HuaweiBatchPingApiTests(TestCase):
                 expected.format(vpn=vpn),
             )
 
-    def test_om_exports_all_written_source_target_combinations(self):
+    def test_om_exports_windows_ping_to_tdf_local_service_ips(self):
         self.enable_huawei()
         response = self.post("download", options={"service": "om", "format": "txt"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "text/plain; charset=utf-8")
         self.assertEqual(unquote(response["X-Ruang-Filename"]), "Ping_OM_UPFLAB01.txt")
-        expected = [
-            f'NGPING: IPTYPE=IPv4, VPNNAME="LAB_OM", SRCIPV4ADDR="{source}", DSTIPV4ADDR="{target}";'
-            for source in ("203.0.113.0", "203.0.113.8")
-            for target in ("198.51.100.6", "198.51.100.7")
-        ]
+        expected = ["ping 203.0.113.0", "ping 203.0.113.8"]
         self.assertEqual(response.content.decode().splitlines(), expected)
+
+        response = self.post("download", options={"service": "om"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(unquote(response["X-Ruang-Filename"]), "Ping_OM_UPFLAB01.xlsx")
+        with ZipFile(BytesIO(response.content)) as archive:
+            worksheet = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+        ns = {"main": MAIN}
+        commands = [
+            worksheet.findtext(f".//main:c[@r='D{row}']/main:is/main:t", namespaces=ns)
+            for row in (2, 3)
+        ]
+        self.assertEqual(commands, expected)
+        self.assertEqual(worksheet.find("main:autoFilter", ns).get("ref"), "A1:F3")
+
+    def test_om_manual_ip_replaces_tdf_targets(self):
+        self.enable_huawei()
+        response = self.post(
+            "download", options={"service": "om", "source_ip": "203.0.113.10", "format": "txt"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content.decode().splitlines(), ["ping 203.0.113.10"])
 
     def test_invalid_options_and_missing_ran_report_clear_errors(self):
         self.enable_huawei()

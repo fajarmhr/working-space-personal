@@ -54,10 +54,10 @@ def ping_tdf_fixture(extra=None):
         6: ("", "", "", "", "198.51.100.3"),
         7: ("", "", "", "", "198.51.100.4"),
         8: ("", "Gn (N4)", "192.0.2.12", "LAB_N4", "198.51.100.5"),
-        9: ("", "OM", "192.0.2.32/29\n192.0.2.34/29\n192.0.2.39/29", "LAB_OM",
-            "NTP\n- 203.0.113.0/28\n- 203.0.113.16/28 (external)\n"
-            "203.0.113.18 - 203.0.113.21\n203.0.113.30–35\n203.0.113.40"),
-    }, ("A4:A9", "B5:B6", "C5:C7", "D5:D7"))
+        9: ("", "OM", "- 192.0.2.32/29\n- 192.0.2.34/29\n192.0.2.39/29\n"
+            "192.0.2.40 - 192.0.2.48\n192.0.2.50–55", "LAB_OM", "999.999.999.999"),
+        10: ("", "", "", "DIFFERENT_OM_VRF"),
+    }, ("A4:A10", "B5:B6", "C5:C7", "D5:D7"))
     unrelated = worksheet({20_001: ("row exceeds limit",)})
     return workbook({"TDF": tdf, "Other tab": unrelated}, extra=extra)
 
@@ -109,9 +109,9 @@ class HuaweiPingInputsTests(unittest.TestCase):
             "destinations": ["198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4"],
         })
         self.assertEqual(parsed["profiles"]["om"], {
-            "datacom_vrf": "LAB_OM", "sources": ["192.0.2.32", "192.0.2.34", "192.0.2.39"],
+            "datacom_vrf": "", "sources": ["192.0.2.32", "192.0.2.34", "192.0.2.39"],
             "subnets": ["192.0.2.32/29"],
-            "destinations": ["203.0.113.0", "203.0.113.16", "203.0.113.40"],
+            "destinations": [],
         })
 
     def test_selective_read_preserves_validation_of_the_full_archive(self):

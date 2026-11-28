@@ -61,7 +61,7 @@ LLD dan parameter diproses oleh backend lokal tanpa disimpan sebagai riwayat ata
 
 **TDF dari LLD** dan **Initial Config dari LLD** mendukung format LLD UPF Palembang 03. Pilih NE sumber, periksa nilai bawaan, lalu unduh workbook TDF atau tinjau dan unduh initial config dalam format TXT, INI, CONF, atau CFG. [Pemetaan dan parameter UPF](docs/HUAWEI_TEMPLATE.md#tdf-dan-initial-config-dari-lld).
 
-**Batch Ping** membaca sheet `TDF` dan daftar IP RAN untuk membuat workbook NGPING terpisah bagi S1U, GN, dan OM. Isi kolom Result di Excel untuk memfilter status dan melihat persentase OK/NOK. [Cara penggunaan Batch Ping](docs/TOOLS.md#batch-ping-huawei).
+**Batch Ping** membaca sheet `TDF` dan daftar IP RAN untuk membuat workbook NGPING bagi S1U dan GN serta script ping Windows bagi OM. Jalankan script OM dari komputer yang terhubung ke VPN. Isi kolom Result di Excel untuk memfilter status dan melihat persentase OK/NOK. [Cara penggunaan Batch Ping](docs/TOOLS.md#batch-ping-huawei).
 
 **KPI Reporting Studio** menyediakan kerangka reporting U2020: simpan draft sumber data, pemetaan KPI, rencana interval, serta profil tujuan email/Telegram. Draft selalu nonaktif. Login, navigasi U2020, ekspor, pembuatan grafik, scheduler, serta pengiriman nyata belum terhubung. Token/password tidak diterima dalam draft; gunakan nama referensi secret. Detail desain, batas pengujian, serta informasi yang perlu dilengkapi ada di [docs/HUAWEI_REPORTING.md](docs/HUAWEI_REPORTING.md).
 

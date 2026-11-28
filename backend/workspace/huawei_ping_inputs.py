@@ -176,6 +176,7 @@ def read_ping_tdf(data: bytes) -> PingTdf:
         profile["sources"].extend(str(address.ip) for address in local if role == "om" or _host(address))
         if role == "om":
             profile["subnets"].extend(str(address.network) for address in local if address.network.prefixlen < 32)
+            continue
         if "destinationip" in columns:
             source = f"TDF!baris {number} (Destination IP)"
             destination = _interfaces(sheet.value(number, columns["destinationip"]), source)
