@@ -39,7 +39,9 @@ class HuaweiPingWorkbookTests(unittest.TestCase):
                 self.assertEqual(cells["D2"].findtext("{*}is/{*}t"), BASE_ROW["command"])
                 self.assertEqual(cells["E2"].findtext("{*}is/{*}t"), "")
                 self.assertEqual(cells["F2"].findtext("{*}v"), "")
-                self.assertEqual(cells["I4"].findtext("{*}v"), "1")
+                pending = 5 if kind == "om" else 4
+                self.assertEqual(cells[f"H{pending}"].findtext("{*}is/{*}t"), "Pending")
+                self.assertEqual(cells[f"I{pending}"].findtext("{*}v"), "1")
                 self.assertEqual(cells["J2"].findtext("{*}v"), "")
                 percent_style = int(cells["J2"].get("s"))
                 self.assertEqual(styles.find("{*}cellXfs")[percent_style].get("numFmtId"), "10")
@@ -52,24 +54,34 @@ class HuaweiPingWorkbookTests(unittest.TestCase):
             "100% loss",
             "(% loss)",
             "OK",
+            " na \r\n",
         ]
         _, sheet, _ = workbook_parts("om", [{**row, "result": raw} for raw in summaries])
         cells = {cell.get("r"): cell for cell in sheet.findall(".//{*}c")}
         self.assertEqual(sheet.find(".//{*}col[@min='3']").get("hidden"), "1")
-        self.assertEqual(sheet.find("{*}autoFilter").get("ref"), "A1:F6")
+        self.assertEqual(sheet.find("{*}autoFilter").get("ref"), "A1:F7")
         for address, value in {"A1": "Source", "A2": "PC Windows", "B2": "198.51.100.20", "D2": row["command"]}.items():
             self.assertEqual(cells[address].findtext("{*}is/{*}t"), value)
         self.assertIn('SEARCH("% LOSS",K2)', cells["L2"].findtext("{*}f"))
-        self.assertEqual([cells[f"F{row}"].findtext("{*}v") for row in range(2, 7)], ["OK", "NOK", "NOK", "", "OK"])
-        self.assertEqual(cells["J2"].findtext("{*}v"), "0.5")
-        self.assertEqual(cells["I4"].findtext("{*}v"), "1")
+        self.assertEqual(
+            [cells[f"F{row}"].findtext("{*}v") for row in range(2, 8)], ["OK", "NOK", "NOK", "", "OK", "NA"],
+        )
+        self.assertIn('K7="NA"', cells["F7"].findtext("{*}f"))
+        self.assertEqual(cells["H4"].findtext("{*}is/{*}t"), "NA")
+        self.assertEqual(cells["I4"].findtext("{*}f"), "COUNTIF($F$2:$F$7,H4)")
+        self.assertEqual(cells["I5"].findtext("{*}f"), "ROWS($F$2:$F$7)-SUM($I$2:$I$4)")
+        for address, expected in {"I2": "2", "I3": "2", "I4": "1", "I5": "1", "J2": "0.5", "J3": "0.5"}.items():
+            self.assertEqual(cells[address].findtext("{*}v"), expected)
+        self.assertIn("I2/SUM($I$2:$I$3)", cells["J2"].findtext("{*}f"))
+        self.assertIn("I3/SUM($I$2:$I$3)", cells["J3"].findtext("{*}f"))
+        self.assertNotIn("J4", cells)
 
     def test_recognizes_only_valid_results_and_maintains_summary_formulas(self):
         samples = [
             ("Summary:\r\n0.00% packet loss", "OK"), ("  12.5% packet loss ", "NOK"),
             (" nok ", "NOK"), ("0.00%% packet loss", ""), ("101% packet loss", ""),
             ("-1% packet loss", ""), ("=unrecognized()", ""),
-            ("0% packet loss\n1% packet loss", ""), ("% packet loss", ""),
+            ("0% packet loss\n1% packet loss", ""), ("% packet loss", ""), ("NA", ""),
         ]
         _, sheet, _ = workbook_parts("gn", [{**BASE_ROW, "result": raw} for raw, _ in samples])
         last_row = len(samples) + 1
@@ -80,7 +92,7 @@ class HuaweiPingWorkbookTests(unittest.TestCase):
             self.assertEqual(cells[f"E{row}"].findtext("{*}is/{*}t"), raw.replace("\r\n", "\n"))
             self.assertEqual(cells[f"F{row}"].findtext("{*}v"), status)
             self.assertIn("ISNUMBER", cells[f"F{row}"].findtext("{*}f"))
-        for address, expected in {"I2": 1, "I3": 2, "I4": 6, "J2": 1 / 3, "J3": 2 / 3}.items():
+        for address, expected in {"I2": 1, "I3": 2, "I4": 7, "J2": 1 / 3, "J3": 2 / 3}.items():
             self.assertAlmostEqual(float(cells[address].findtext("{*}v")), expected)
         self.assertIn(f"$F$2:$F${last_row}", cells["I2"].findtext("{*}f"))
         self.assertIn("SUM($I$2:$I$3)", cells["J2"].findtext("{*}f"))

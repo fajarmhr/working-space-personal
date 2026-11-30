@@ -3,7 +3,7 @@
 import codecs
 import csv
 from io import StringIO
-from ipaddress import IPv4Address, IPv4Interface
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 from pathlib import PurePath
 import re
 from typing import TypedDict
@@ -39,6 +39,7 @@ class PingProfile(TypedDict):
 class PingTdf(TypedDict):
     node: str
     profiles: dict[str, PingProfile]
+    om_networks: list[IPv4Network]
 
 
 def _header(value: str) -> str:
@@ -155,6 +156,7 @@ def read_ping_tdf(data: bytes) -> PingTdf:
         role: {"sources": [], "destinations": [], "subnets": [], "datacom_vrf": ""}
         for role in TDF_ROLES
     }
+    om_networks: dict[IPv4Network, None] = {}
     nodes = set()
     role = ""
     for number, _ in rows:
@@ -172,11 +174,10 @@ def read_ping_tdf(data: bytes) -> PingTdf:
         profile = profiles[role]
         source = f"TDF!baris {number} (Local Service IP)"
         local = _interfaces(sheet.value(number, columns["localserviceip"]), source)
-        # OM uses the written IPv4 literal even when its prefix labels a subnet.
-        profile["sources"].extend(str(address.ip) for address in local if role == "om" or _host(address))
         if role == "om":
-            profile["subnets"].extend(str(address.network) for address in local if address.network.prefixlen < 32)
+            om_networks.update(dict.fromkeys(address.network for address in local))
             continue
+        profile["sources"].extend(str(address.ip) for address in local if _host(address))
         if "destinationip" in columns:
             source = f"TDF!baris {number} (Destination IP)"
             destination = _interfaces(sheet.value(number, columns["destinationip"]), source)
@@ -191,7 +192,8 @@ def read_ping_tdf(data: bytes) -> PingTdf:
     if len(nodes) != 1:
         raise ValueError("TDF harus memiliki satu Local NE untuk layanan S1U, Gn, atau OM.")
     for profile in profiles.values():
-        for field in ("sources", "destinations", "subnets"):
+        for field in ("sources", "destinations"):
             profile[field] = list(dict.fromkeys(profile[field]))
+    profiles["om"]["subnets"] = [str(network) for network in om_networks if network.prefixlen < 32]
     node, = nodes
-    return PingTdf(node=node, profiles=profiles)
+    return PingTdf(node=node, profiles=profiles, om_networks=list(om_networks))

@@ -1,6 +1,7 @@
 """Batch Ping import regression cases with synthetic documentation addresses."""
 
 from io import BytesIO
+from ipaddress import IPv4Network
 import unittest
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -54,7 +55,7 @@ def ping_tdf_fixture(extra=None):
         6: ("", "", "", "", "198.51.100.3"),
         7: ("", "", "", "", "198.51.100.4"),
         8: ("", "Gn (N4)", "192.0.2.12", "LAB_N4", "198.51.100.5"),
-        9: ("", "OM", "- 192.0.2.32/29\n- 192.0.2.34/29\n192.0.2.39/29\n"
+        9: ("", "OM", "- 192.0.2.32/29\n- 192.0.2.34/29\n192.0.2.39/29\n192.0.2.11\n"
             "192.0.2.40 - 192.0.2.48\n192.0.2.50–55", "LAB_OM", "999.999.999.999"),
         10: ("", "", "", "DIFFERENT_OM_VRF"),
     }, ("A4:A10", "B5:B6", "C5:C7", "D5:D7"))
@@ -109,10 +110,11 @@ class HuaweiPingInputsTests(unittest.TestCase):
             "destinations": ["198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4"],
         })
         self.assertEqual(parsed["profiles"]["om"], {
-            "datacom_vrf": "", "sources": ["192.0.2.32", "192.0.2.34", "192.0.2.39"],
+            "datacom_vrf": "", "sources": [],
             "subnets": ["192.0.2.32/29"],
             "destinations": [],
         })
+        self.assertEqual(parsed["om_networks"], [IPv4Network("192.0.2.32/29"), IPv4Network("192.0.2.11/32")])
 
     def test_selective_read_preserves_validation_of_the_full_archive(self):
         with self.assertRaisesRegex(ValueError, "20.000"):

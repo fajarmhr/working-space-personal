@@ -34,11 +34,13 @@ Unggah TDF XLSX dan, untuk S1U, daftar IPv4 RAN dalam TXT, CSV, atau XLSX. Ukura
 
 - **S1U** memasangkan setiap IPv4 sumber di `Local Service IP` dengan setiap tujuan dari daftar RAN. Setiap perintah memakai dua paket.
 - **GN** memasangkan setiap IPv4 sumber di `Local Service IP` dengan setiap `Destination IP` dari bagian Gn di sheet `TDF`.
-- **OM** membuat satu perintah `ping <IPv4>` per IP di `Local Service IP` pada bagian OM. Untuk CIDR, alat mengambil IP sebelum slash. Entri berupa rentang awal–akhir dilewati. Hubungkan komputer ke VPN, lalu jalankan perintah di CMD atau PowerShell. Isi satu IP tujuan manual untuk menguji alamat tertentu.
+- **OM** membuat satu perintah `ping <IPv4>` untuk setiap host unik dari CIDR dan setiap IP tunggal di `Local Service IP` pada bagian OM. CIDR `/30` dan prefix yang lebih pendek mengecualikan alamat network dan broadcast. CIDR `/31` mencakup dua alamat dan `/32` satu alamat. Entri berupa rentang awal–akhir dilewati. Hubungkan komputer ke VPN, lalu jalankan perintah di CMD atau PowerShell. Isi satu IP tujuan manual untuk menguji alamat tertentu.
 
 VPN bawaan S1U dan GN diambil dari `Datacom VRF Name` di kolom I sheet `TDF` untuk tiap layanan. Isi VPN manual jika diperlukan. S1U memakai VPN per tujuan jika daftar RAN menyediakannya. Isi satu IP sumber manual untuk membatasi ekspor ke IP tersebut.
 
 Unduh XLSX terpisah untuk tiap layanan atau TXT untuk OM. Satu ekspor memuat hingga 10.000 perintah. Masukkan `OK`, `NOK`, atau hasil ping di kolom **Result**, misalnya `0.00% packet loss` untuk NGPING atau `(0% loss)` untuk Windows. Filter **Status** menampilkan OK untuk 0% loss dan NOK untuk loss di atas 0%. Persentase memakai jumlah hasil OK dan NOK sebagai penyebut. Sel kosong atau hasil yang belum dikenali dihitung sebagai Pending.
+
+Pada XLSX OM, isi `NA` di kolom **Result** untuk IP yang belum terpakai. Gunakan filter **Status** untuk menyembunyikan baris NA. Ringkasan menghitung jumlah NA tanpa memasukkannya ke persentase OK/NOK.
 
 ## Pencarian global
 

@@ -1,6 +1,6 @@
 """Build offline Huawei NGPING and Windows ping scripts."""
 
-from ipaddress import IPv4Address
+from ipaddress import IPv4Address, IPv4Network
 import re
 
 from workspace.huawei_lld import token
@@ -10,6 +10,8 @@ from workspace.huawei_ping_xlsx import write_ping_xlsx
 
 SERVICE_LABELS = {"s1u": "S1U", "gn": "GN", "om": "OM"}
 WINDOWS_SOURCE = "PC Windows"
+MAX_COMMANDS = 10_000
+COMMAND_LIMIT_MESSAGE = "Satu berkas Batch Ping maksimal 10.000 perintah."
 
 
 def _read_inputs(tdf: bytes, ran: bytes | None, ran_name: str):
@@ -20,16 +22,19 @@ def _read_inputs(tdf: bytes, ran: bytes | None, ran_name: str):
 
 def inspect_batch_ping(tdf: bytes, ran: bytes | None, ran_name: str = "") -> dict:
     design, ran_destinations = _read_inputs(tdf, ran, ran_name)
+    om_ranges = _om_host_ranges(design["om_networks"])
+    om_count = _om_host_count(om_ranges)
+    om_suggestions = _om_addresses(om_ranges) if om_count <= MAX_COMMANDS else []
     destination_counts = {
         "s1u": len(ran_destinations),
         "gn": len(design["profiles"]["gn"]["destinations"]),
-        "om": len(design["profiles"]["om"]["sources"]),
+        "om": om_count,
     }
     services = {}
     for kind, profile in design["profiles"].items():
         vpn = profile["datacom_vrf"]
         services[kind] = {
-            "source_ips": profile["sources"],
+            "source_ips": om_suggestions if kind == "om" else profile["sources"],
             "source_subnets": profile["subnets"],
             "vpn": vpn,
             "vpn_suggestions": [vpn] if vpn else [],
@@ -70,7 +75,30 @@ def _command(kind: str, source: str, destination: str, vpn: str) -> str:
     )
 
 
-def _windows_destinations(tdf_addresses: list[str], options: dict) -> list[str]:
+def _om_host_ranges(networks: list[IPv4Network]) -> list[range]:
+    ranges = []
+    for network in networks:
+        # IPv4 /31 and /32 use every address in the prefix.
+        offset = 1 if network.prefixlen < 31 else 0
+        ranges.append(range(int(network.network_address) + offset, int(network.broadcast_address) + 1 - offset))
+    return ranges
+
+
+def _om_host_count(ranges: list[range]) -> int:
+    # Count the union before enumerating addresses, including when the CIDR is oversized.
+    count = end = 0
+    for addresses in sorted(ranges, key=lambda addresses: addresses.start):
+        count += max(0, addresses.stop - max(end, addresses.start))
+        end = max(end, addresses.stop)
+    return count
+
+
+def _om_addresses(ranges: list[range]) -> list[str]:
+    unique = dict.fromkeys(address for addresses in ranges for address in addresses)
+    return [str(IPv4Address(address)) for address in unique]
+
+
+def _windows_destinations(networks: list[IPv4Network], options: dict) -> list[str]:
     # Keep source_ip as the input field for the optional OM destination override.
     override = _setting(options, "source_ip", "", "IP tujuan")
     if override:
@@ -78,9 +106,12 @@ def _windows_destinations(tdf_addresses: list[str], options: dict) -> list[str]:
             return [str(IPv4Address(override))]
         except ValueError as error:
             raise ValueError("Isi IPv4 tujuan OM yang valid.") from error
-    if not tdf_addresses:
+    if not networks:
         raise ValueError("Isi IPv4 tujuan OM atau lengkapi Local Service IP layanan OM di sheet TDF.")
-    return tdf_addresses
+    ranges = _om_host_ranges(networks)
+    if _om_host_count(ranges) > MAX_COMMANDS:
+        raise ValueError(f"{COMMAND_LIMIT_MESSAGE} Kurangi CIDR atau isi satu IP tujuan OM.")
+    return _om_addresses(ranges)
 
 
 def _ngping_settings(kind: str, profile: dict, ran_destinations: list[dict], options: dict):
@@ -121,11 +152,11 @@ def export_batch_ping(tdf: bytes, ran: bytes | None, ran_name: str, options: dic
     profile = design["profiles"][kind]
     if kind == "om":
         sources = [WINDOWS_SOURCE]
-        pairs = [(address, "") for address in _windows_destinations(profile["sources"], options)]
+        pairs = [(address, "") for address in _windows_destinations(design["om_networks"], options)]
     else:
         sources, pairs = _ngping_settings(kind, profile, ran_destinations, options)
-    if len(sources) * len(pairs) > 10_000:
-        raise ValueError("Satu berkas Batch Ping maksimal 10.000 perintah. Kurangi jumlah IP sumber atau tujuan.")
+    if len(sources) * len(pairs) > MAX_COMMANDS:
+        raise ValueError(f"{COMMAND_LIMIT_MESSAGE} Kurangi jumlah IP sumber atau tujuan.")
     rows = [
         {
             "source_ip": source,

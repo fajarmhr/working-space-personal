@@ -217,7 +217,8 @@ export default function HuaweiBatchPing({
     const isOm = service === 'om'
     const address = settings[service].address.trim()
     const vpn = isOm ? '' : settings[service].vpn.trim()
-    const hasTdfAddresses = inspection.services[service].source_ips.length > 0
+    const { source_ips, destination_count } = inspection.services[service]
+    const hasTdfAddresses = isOm ? destination_count > 0 : source_ips.length > 0
     if (!address && !hasTdfAddresses) {
       setError(isOm ? 'Isi IP tujuan OM.' : `Isi IP sumber ${service.toUpperCase()}.`)
       return
@@ -334,12 +335,14 @@ export default function HuaweiBatchPing({
               const isOm = service === 'om'
               const { source_ips, vpn_suggestions, destination_count } =
                 inspection.services[service]
-              const hasTdfAddresses = source_ips.length > 0
+              const hasTdfAddresses = isOm ? destination_count > 0 : source_ips.length > 0
               const canExport = isOm || destination_count > 0
               const addressRole = isOm ? 'tujuan' : 'sumber'
-              const addressHelp = hasTdfAddresses
-                ? `Kosongkan untuk memakai semua IP ${addressRole} dari kolom Local Service IP (${source_ips.length} IP). Pilih atau ketik satu IP untuk membatasi hasil.`
-                : `Masukkan satu IP ${addressRole} IPv4.`
+              const addressHelp = !hasTdfAddresses
+                ? `Masukkan satu IP ${addressRole} IPv4.`
+                : isOm
+                  ? 'Kosongkan untuk memakai semua host dari CIDR dan IP di Local Service IP. Isi satu IP untuk membatasi hasil.'
+                  : `Kosongkan untuk memakai semua IP sumber dari kolom Local Service IP (${source_ips.length} IP). Pilih atau ketik satu IP untuk membatasi hasil.`
               const suggestions =
                 service === 's1u'
                   ? [...new Set([...vpn_suggestions, ...inspection.ran_vpns])]
@@ -358,7 +361,7 @@ export default function HuaweiBatchPing({
                     <legend className="text-sm font-medium">{label}</legend>
                     <p className="text-xs text-muted-foreground">
                       {destination_count
-                        ? `${destination_count} IP tujuan${isOm ? ' dari TDF' : ''}`
+                        ? `${destination_count.toLocaleString('id-ID')} IP tujuan${isOm ? ' dari TDF' : ''}`
                         : isOm
                           ? 'Isi satu IP tujuan OM secara manual.'
                           : service === 's1u' && !ran
@@ -370,7 +373,8 @@ export default function HuaweiBatchPing({
                         {isOm && (
                           <p className="text-xs leading-5 text-muted-foreground">
                             Hubungkan PC ke VPN, lalu jalankan perintah <code>ping</code> dari
-                            berkas di CMD atau PowerShell.
+                            berkas di CMD atau PowerShell. Isi <code>NA</code> di kolom Result untuk
+                            IP yang belum terpakai agar dikecualikan dari persentase OK/NOK.
                           </p>
                         )}
                         <BatchPingTextField

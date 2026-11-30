@@ -19,7 +19,8 @@ S1U_SOURCES = ("192.0.2.10", "192.0.2.11", "192.0.2.12", "192.0.2.13")
 GN_SOURCES = ("192.0.2.20", "192.0.2.21")
 
 
-def tdf_upload(*, node="UPFLAB01", s1u_vrf="DATACOM_S1", gn_vrf="DATACOM_GN"):
+def tdf_upload(*, node="UPFLAB01", s1u_vrf="DATACOM_S1", gn_vrf="DATACOM_GN",
+               om_ips="203.0.113.0/29\n203.0.113.8/29"):
     sheet = ET.Element("worksheet", xmlns=MAIN)
     body = add_element(sheet, "sheetData")
     rows = (
@@ -28,7 +29,7 @@ def tdf_upload(*, node="UPFLAB01", s1u_vrf="DATACOM_S1", gn_vrf="DATACOM_GN"):
         (node, "Gn", "\n".join(f"{ip}/32" for ip in GN_SOURCES), gn_vrf, "198.51.100.2"),
         (node, "", "", "", "198.51.100.3"),
         (node, "Gn (N4)", "192.0.2.30/32", "DATACOM_N4", "198.51.100.4"),
-        (node, "OM", "203.0.113.0/29\n203.0.113.8/29", "LAB_OM", "300.51.100.6"),
+        (node, "OM", om_ips, "LAB_OM", "300.51.100.6"),
     )
     for number, values in enumerate(rows, start=1):
         row = add_element(body, "row", r=number)
@@ -89,8 +90,8 @@ class HuaweiBatchPingApiTests(TestCase):
         self.assertEqual(report.json()["services"]["s1u"]["source_ips"], list(S1U_SOURCES))
         self.assertEqual(report.json()["services"]["gn"]["destination_count"], 2)
         om = report.json()["services"]["om"]
-        self.assertEqual(om["source_ips"], ["203.0.113.0", "203.0.113.8"])
-        self.assertEqual(om["destination_count"], 2)
+        self.assertEqual(om["source_ips"], [f"203.0.113.{host}" for host in (*range(1, 7), *range(9, 15))])
+        self.assertEqual(om["destination_count"], 12)
         self.assertEqual(om["vpn"], "")
         self.assertEqual(om["vpn_suggestions"], [])
         self.assertEqual(Activity.objects.count(), 0)
@@ -171,32 +172,55 @@ class HuaweiBatchPingApiTests(TestCase):
         self.assertIn("10.000", response.json()["detail"])
         command.assert_not_called()
 
-    def test_om_exports_windows_ping_to_tdf_local_service_ips(self):
+    def test_om_exports_unique_hosts_for_overlapping_cidrs_and_single_ips(self):
         self.enable_huawei()
-        response = self.post("download", options={"service": "om", "format": "txt"})
+        om_ips = "203.0.113.3\n203.0.113.2/29\n203.0.113.0/30\n203.0.113.9/31\n203.0.113.20/32"
+        addresses = [f"203.0.113.{host}" for host in (3, 1, 2, 4, 5, 6, 8, 9, 20)]
+        expected = [f"ping {address}" for address in addresses]
+        inspection = self.post("inspect", tdf=tdf_upload(om_ips=om_ips))
+        self.assertEqual(inspection.status_code, 200)
+        self.assertEqual(inspection.json()["services"]["om"]["destination_count"], len(expected))
+
+        response = self.post(
+            "download", tdf=tdf_upload(om_ips=om_ips), options={"service": "om", "format": "txt"},
+        )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "text/plain; charset=utf-8")
         self.assertEqual(unquote(response["X-Ruang-Filename"]), "Ping_OM_UPFLAB01.txt")
-        expected = ["ping 203.0.113.0", "ping 203.0.113.8"]
         self.assertEqual(response.content.decode().splitlines(), expected)
 
-        response = self.post("download", options={"service": "om"})
+        response = self.post("download", tdf=tdf_upload(om_ips=om_ips), options={"service": "om"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(unquote(response["X-Ruang-Filename"]), "Ping_OM_UPFLAB01.xlsx")
         with ZipFile(BytesIO(response.content)) as archive:
             worksheet = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
         ns = {"main": MAIN}
-        commands = [
-            worksheet.findtext(f".//main:c[@r='D{row}']/main:is/main:t", namespaces=ns)
-            for row in (2, 3)
-        ]
-        self.assertEqual(commands, expected)
-        self.assertEqual(worksheet.find("main:autoFilter", ns).get("ref"), "A1:F3")
+        for col, values in (("B", addresses), ("D", expected)):
+            self.assertEqual([
+                worksheet.findtext(f".//main:c[@r='{col}{row}']/main:is/main:t", namespaces=ns)
+                for row in range(2, len(expected) + 2)
+            ], values)
+        self.assertEqual(worksheet.find("main:autoFilter", ns).get("ref"), f"A1:F{len(expected) + 1}")
+
+    def test_om_checks_expanded_count_before_building_commands(self):
+        self.enable_huawei()
+        om_ips = "0.0.0.0/0"
+        report = self.post("inspect", tdf=tdf_upload(om_ips=om_ips))
+        self.assertEqual(report.status_code, 200)
+        om = report.json()["services"]["om"]
+        self.assertEqual(om["destination_count"], 2**32 - 2)
+        self.assertEqual(om["source_ips"], [])
+        with patch("workspace.huawei_batch_ping._command") as command:
+            response = self.post("download", tdf=tdf_upload(om_ips=om_ips), options={"service": "om"})
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("10.000", response.json()["detail"])
+        command.assert_not_called()
 
     def test_om_manual_ip_replaces_tdf_targets(self):
         self.enable_huawei()
         response = self.post(
-            "download", options={"service": "om", "source_ip": "203.0.113.10", "format": "txt"},
+            "download", tdf=tdf_upload(om_ips="0.0.0.0/0"),
+            options={"service": "om", "source_ip": "203.0.113.10", "format": "txt"},
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content.decode().splitlines(), ["ping 203.0.113.10"])

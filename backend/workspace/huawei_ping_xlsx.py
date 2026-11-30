@@ -15,9 +15,9 @@ RESULT_FIELDS = ("source_ip", "destination_ip", "vpn", "command")
 WHITESPACE = str.maketrans("\r\n\t", "   ")
 
 
-def _result_state(raw: str, marker: str, windows: bool) -> tuple[str, float | None, str]:
+def _result_state(raw: str, marker: str, windows: bool, statuses: tuple[str, ...]) -> tuple[str, float | None, str]:
     normalized = re.sub(r" +", " ", raw.translate(WHITESPACE)).strip(" ").upper()
-    if normalized in {"OK", "NOK"}:
+    if normalized in statuses:
         return normalized, None, normalized
     before, found, after = normalized.partition(marker)
     token = before[-64:].strip().rsplit(" ", 1)[-1]
@@ -38,13 +38,14 @@ def _formula_cell(row: ET.Element, ref: str, formula: str, value: str | int | fl
     _add(cell, "v").text = cached_value
 
 
-def _result_formulas(row: ET.Element, index: int, raw: str, windows: bool) -> str:
+def _result_formulas(row: ET.Element, index: int, raw: str, windows: bool, statuses: tuple[str, ...]) -> str:
     marker = "% LOSS" if windows else "% PACKET LOSS"
-    normalized, loss, status = _result_state(raw, marker, windows)
+    normalized, loss, status = _result_state(raw, marker, windows, statuses)
     result, clean, metric = f"E{index}", f"K{index}", f"L{index}"
+    manual_status = ",".join(f'{clean}="{value}"' for value in statuses)
     _formula_cell(
         row, f"F{index}",
-        f'IF(OR({clean}="OK",{clean}="NOK"),{clean},'
+        f'IF(OR({manual_status}),{clean},'
         f'IF(AND(ISNUMBER({metric}),{metric}>=0,{metric}<=100),IF({metric}=0,"OK","NOK"),""))',
         status, 4,
     )
@@ -70,6 +71,7 @@ def _result_formulas(row: ET.Element, index: int, raw: str, windows: bool) -> st
 
 def _worksheet(kind: str, rows: list[dict]) -> ET.Element:
     windows = kind == "om"
+    manual_statuses = ("OK", "NOK", "NA") if windows else ("OK", "NOK")
     sheet = ET.Element("worksheet", xmlns=MAIN)
     view = _add(_add(sheet, "sheetViews"), "sheetView", workbookViewId=0, showGridLines=0)
     _add(view, "pane", ySplit=1, topLeftCell="A2", activePane="bottomLeft", state="frozen")
@@ -91,7 +93,7 @@ def _worksheet(kind: str, rows: list[dict]) -> ET.Element:
     statuses: Counter[str] = Counter()
     last_row = len(rows) + 1
     result_range = f"$F$2:$F${last_row}"
-    for index in range(2, max(last_row, 4) + 1):
+    for index in range(2, max(last_row, len(manual_statuses) + 2) + 1):
         row = _add(body, "row", r=index)
         if index <= last_row:
             item = rows[index - 2]
@@ -103,19 +105,20 @@ def _worksheet(kind: str, rows: list[dict]) -> ET.Element:
             if not isinstance(raw, str):
                 raise ValueError("Hasil ping harus berupa teks.")
             inline_cell(row, f"E{index}", raw, 3)
-            statuses[_result_formulas(row, index, raw, windows)] += 1
+            statuses[_result_formulas(row, index, raw, windows, manual_statuses)] += 1
 
     completed = statuses["OK"] + statuses["NOK"]
-    for index, status in enumerate(("OK", "NOK", "Pending"), start=2):
+    for index, status in enumerate((*manual_statuses, "Pending"), start=2):
         row = body[index - 1]
         inline_cell(row, f"H{index}", status, 2)
         if status == "Pending":
-            _formula_cell(row, f"I{index}", f"ROWS({result_range})-SUM($I$2:$I$3)", statuses[""], 4)
+            _formula_cell(row, f"I{index}", f"ROWS({result_range})-SUM($I$2:$I${index - 1})", statuses[""], 4)
         else:
             count = statuses[status]
             _formula_cell(row, f"I{index}", f"COUNTIF({result_range},H{index})", count, 4)
-            _formula_cell(row, f"J{index}", f'IF(SUM($I$2:$I$3)=0,"",I{index}/SUM($I$2:$I$3))',
-                          count / completed if completed else None, 5)
+            if status in {"OK", "NOK"}:
+                _formula_cell(row, f"J{index}", f'IF(SUM($I$2:$I$3)=0,"",I{index}/SUM($I$2:$I$3))',
+                              count / completed if completed else None, 5)
         # The OOXML cell sequence follows column order.
         row[:] = sorted(row, key=lambda cell: cell.get("r")[0])
 
