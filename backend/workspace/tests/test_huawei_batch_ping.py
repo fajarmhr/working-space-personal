@@ -17,6 +17,16 @@ from workspace.models import Activity, WorkspacePreferences
 
 S1U_SOURCES = ("192.0.2.10", "192.0.2.11", "192.0.2.12", "192.0.2.13")
 GN_SOURCES = ("192.0.2.20", "192.0.2.21")
+OM_LOG = b"""Pinging 203.0.113.1 with 32 bytes of data:
+Ping statistics for 203.0.113.1:
+    Packets: Sent = 4, Received = 3, Lost = 1 (25% loss),
+Pinging 203.0.113.2 with 32 bytes of data:
+Ping statistics for 203.0.113.2:
+    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss),
+PING 203.0.113.3 (203.0.113.3) 56(84) bytes of data.
+--- 203.0.113.3 ping statistics ---
+4 packets transmitted, 0 received, 100% packet loss, time 3062ms
+"""
 
 
 def tdf_upload(*, node="UPFLAB01", s1u_vrf="DATACOM_S1", gn_vrf="DATACOM_GN",
@@ -55,6 +65,15 @@ class HuaweiBatchPingApiTests(TestCase):
             data["ran"] = SimpleUploadedFile("ran.csv", ran)
         return self.client.post(
             f"/api/huawei/batch-ping/{action}", data=data,
+            **({"HTTP_X_CSRFTOKEN": self.token} if csrf else {}),
+        )
+
+    def post_om_log(self, action, *, log=OM_LOG, options=None, csrf=True):
+        data = {"log": SimpleUploadedFile("terminal.log.txt", log)}
+        if options is not None:
+            data["options"] = json.dumps(options)
+        return self.client.post(
+            f"/api/huawei/batch-ping/om/results{action}", data=data,
             **({"HTTP_X_CSRFTOKEN": self.token} if csrf else {}),
         )
 
@@ -224,6 +243,44 @@ class HuaweiBatchPingApiTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.content.decode().splitlines(), ["ping 203.0.113.10"])
+
+    def test_om_script_preview_uses_cidr_and_can_be_pasted_with_final_newline(self):
+        self.assertEqual(self.post("om/script", options={}).status_code, 403)
+        self.enable_huawei()
+        self.assertEqual(self.post("om/script", options={}, csrf=False).status_code, 403)
+        response = self.post("om/script", tdf=tdf_upload(om_ips="203.0.113.0/30"), options={})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json(), {
+            "node": "UPFLAB01", "target_count": 2,
+            "script": "ping 203.0.113.1\r\nping 203.0.113.2\r\n",
+        })
+
+    def test_om_reviews_log_without_tdf_and_exports_all_rows_with_na(self):
+        self.assertEqual(self.post_om_log("").status_code, 403)
+        self.enable_huawei()
+        self.assertEqual(self.post_om_log("", csrf=False).status_code, 403)
+        response = self.post_om_log("")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        rows = response.json()["rows"]
+        self.assertEqual([(row["destination_ip"], row["loss_percent"]) for row in rows], [
+            ("203.0.113.1", 25), ("203.0.113.2", 100), ("203.0.113.3", 100),
+        ])
+        self.assertEqual(rows[0]["received"], 3)
+        self.assertEqual(self.post_om_log("", log=b"Request timed out.").status_code, 422)
+        for na_ips in (["203.0.113.1"], ["203.0.113.100"], "203.0.113.2"):
+            with self.subTest(na_ips=na_ips):
+                rejected = self.post_om_log("/download", options={"na_ips": na_ips})
+                self.assertEqual(rejected.status_code, 422)
+        workbook = self.post_om_log("/download", options={"na_ips": ["203.0.113.2"]})
+        self.assertEqual(workbook.status_code, 200, workbook.content[:500])
+        self.assertEqual(workbook["X-Ruang-Filename"], "Ping_OM_Result.xlsx")
+        with ZipFile(BytesIO(workbook.content)) as archive:
+            sheet = ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+        cells = {cell.get("r"): cell for cell in sheet.findall(".//{*}c")}
+        self.assertEqual([cells[f"F{row}"].findtext("{*}is/{*}t") for row in range(2, 5)], ["OK", "NA", "NOK"])
+        self.assertEqual([float(cells[f"G{row}"].findtext("{*}v")) for row in range(2, 5)], [0.25, 1, 1])
+        self.assertEqual(Activity.objects.count(), 0)
 
     def test_invalid_options_and_missing_ran_report_clear_errors(self):
         self.enable_huawei()

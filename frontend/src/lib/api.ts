@@ -17,7 +17,12 @@ import type {
   UpdateTask,
 } from './types'
 import type { HuaweiInspection, HuaweiOptions, HuaweiPackage } from './huawei-lld'
-import type { HuaweiBatchPingInspection, HuaweiBatchPingOptions } from './huawei-batch-ping'
+import type {
+  HuaweiBatchPingInspection,
+  HuaweiBatchPingOptions,
+  HuaweiOmPingResult,
+  HuaweiOmPingScript,
+} from './huawei-batch-ping'
 import {
   huaweiTdfMime,
   type HuaweiInitialInspection,
@@ -80,12 +85,23 @@ function uploadLld(file: File, options?: object): RequestInit {
   return { method: 'POST', body }
 }
 
-function uploadBatchPing(tdf: File, ran: File | null, options?: HuaweiBatchPingOptions): RequestInit {
+function uploadBatchPing(
+  tdf: File,
+  ran: File | null,
+  options?: HuaweiBatchPingOptions | Pick<HuaweiBatchPingOptions, 'source_ip'>,
+): RequestInit {
   const body = new FormData()
   body.append('tdf', tdf)
   if (ran) body.append('ran', ran)
   if (options) body.append('options', JSON.stringify(options))
   return { method: 'POST', body }
+}
+
+function uploadOmPingLog(log: File, signal: AbortSignal, naIps?: string[]): RequestInit {
+  const body = new FormData()
+  body.append('log', log)
+  if (naIps) body.append('options', JSON.stringify({ na_ips: naIps }))
+  return { method: 'POST', body, signal }
 }
 
 async function downloadHuaweiFile(path: string, upload: RequestInit, mime: string) {
@@ -140,6 +156,22 @@ export const api = {
       '/huawei/batch-ping/download',
       uploadBatchPing(tdf, ran, options),
       options.format === 'xlsx' ? huaweiTdfMime : 'text/plain',
+    ),
+  huaweiOmPingScript: (tdf: File, destinationIp: string) =>
+    request<HuaweiOmPingScript>(
+      '/huawei/batch-ping/om/script',
+      uploadBatchPing(tdf, null, { source_ip: destinationIp }),
+    ),
+  huaweiOmPingResults: (log: File, signal: AbortSignal) =>
+    request<{ rows: HuaweiOmPingResult[] }>(
+      '/huawei/batch-ping/om/results',
+      uploadOmPingLog(log, signal),
+    ),
+  huaweiOmPingDownload: (log: File, naIps: string[], signal: AbortSignal) =>
+    downloadHuaweiFile(
+      '/huawei/batch-ping/om/results/download',
+      uploadOmPingLog(log, signal, naIps),
+      huaweiTdfMime,
     ),
   huaweiDownload: async (file: File, options: HuaweiOptions): Promise<Blob> => {
     const data = new FormData()

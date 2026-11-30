@@ -1,12 +1,17 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { DownloadSimple, FileArrowUp, WarningCircle } from '@phosphor-icons/react'
+import { Copy, DownloadSimple, FileArrowUp, Terminal, WarningCircle } from '@phosphor-icons/react'
 import { api } from '../lib/api'
-import type { HuaweiBatchPingInspection, HuaweiBatchPingOptions } from '../lib/huawei-batch-ping'
+import type {
+  HuaweiBatchPingInspection,
+  HuaweiBatchPingKind,
+  HuaweiOmPingScript,
+} from '../lib/huawei-batch-ping'
 import { downloadHuaweiBlob } from '../lib/huawei-lld'
+import { copyText } from '../lib/utils'
+import { HuaweiOmPingResults } from './huawei-om-ping-results'
 import { Button } from './ui/button'
 
-type Service = HuaweiBatchPingOptions['service']
-type Format = HuaweiBatchPingOptions['format']
+type Service = HuaweiBatchPingKind
 type Settings = { address: string; vpn: string }
 
 const services = ['s1u', 'gn', 'om'] as const
@@ -121,6 +126,55 @@ function BatchPingTextField({
   )
 }
 
+function OmScriptPreview({ script, target_count }: HuaweiOmPingScript) {
+  const scriptId = useId()
+  const scriptRef = useRef<HTMLTextAreaElement>(null)
+  const [feedback, setFeedback] = useState('')
+
+  async function copyScript() {
+    setFeedback('')
+    try {
+      await copyText(script)
+      setFeedback('Skrip OM disalin.')
+    } catch {
+      scriptRef.current?.focus()
+      scriptRef.current?.select()
+      setFeedback('Skrip dipilih. Tekan Ctrl+C untuk menyalinnya.')
+    }
+  }
+
+  return (
+    <div className="min-w-0 space-y-3 rounded-[28px] border border-border bg-surface p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label htmlFor={scriptId} className="text-sm font-medium">
+          Skrip Ping OM · {target_count.toLocaleString('id-ID')} perintah
+        </label>
+        <Button onClick={() => void copyScript()} variant="secondary" size="sm">
+          <Copy size={16} aria-hidden />
+          Salin skrip OM
+        </Button>
+      </div>
+      <textarea
+        id={scriptId}
+        ref={scriptRef}
+        value={script}
+        readOnly
+        wrap="off"
+        spellCheck={false}
+        aria-describedby={`${scriptId}-help`}
+        className="field min-h-24 font-mono"
+        rows={Math.min(target_count + 1, 10)}
+      />
+      <p id={`${scriptId}-help`} className="text-xs leading-5 text-muted-foreground">
+        Hubungkan PC ke VPN, tempel skrip di CMD atau PowerShell, lalu simpan output sebagai log teks.
+      </p>
+      <p role="status" className={feedback ? 'text-xs text-primary' : 'sr-only'}>
+        {feedback}
+      </p>
+    </div>
+  )
+}
+
 export default function HuaweiBatchPing({
   onActivity,
 }: {
@@ -129,6 +183,7 @@ export default function HuaweiBatchPing({
   const [tdf, setTdf] = useState<File | null>(null)
   const [ran, setRan] = useState<File | null>(null)
   const [inspection, setInspection] = useState<HuaweiBatchPingInspection | null>(null)
+  const [omScript, setOmScript] = useState<HuaweiOmPingScript | null>(null)
   const [settings, setSettings] = useState<Record<Service, Settings>>({
     s1u: emptySettings,
     gn: emptySettings,
@@ -166,6 +221,7 @@ export default function HuaweiBatchPing({
     if (kind === 'tdf') setTdf(file)
     else setRan(file)
     setInspection(null)
+    setOmScript(null)
     setError('')
   }
 
@@ -175,6 +231,7 @@ export default function HuaweiBatchPing({
 
     const request = ++revision.current
     setInspection(null)
+    setOmScript(null)
     setError('')
     setStatus('Membaca berkas…')
     setWorking('inspect')
@@ -203,20 +260,17 @@ export default function HuaweiBatchPing({
       ...previous,
       [service]: { ...previous[service], ...values },
     }))
+    if (service === 'om') setOmScript(null)
     setError('')
     setStatus('')
   }
 
-  async function download(event: FormEvent<HTMLFormElement>, service: Service) {
+  async function prepare(event: FormEvent<HTMLFormElement>, service: Service) {
     event.preventDefault()
     if (!tdf || !inspection || working) return
 
-    const submitter = (event.nativeEvent as SubmitEvent).submitter
-    const format: Format =
-      submitter instanceof HTMLButtonElement && submitter.value === 'txt' ? 'txt' : 'xlsx'
     const isOm = service === 'om'
     const address = settings[service].address.trim()
-    const vpn = isOm ? '' : settings[service].vpn.trim()
     const { source_ips, destination_count } = inspection.services[service]
     const hasTdfAddresses = isOm ? destination_count > 0 : source_ips.length > 0
     if (!address && !hasTdfAddresses) {
@@ -227,18 +281,24 @@ export default function HuaweiBatchPing({
     const request = ++revision.current
     setWorking(service)
     setError('')
-    setStatus(`Menyiapkan berkas ${service.toUpperCase()}…`)
+    setStatus(isOm ? 'Menyiapkan skrip OM…' : `Menyiapkan berkas ${service.toUpperCase()}…`)
     try {
-      const output = await api.huaweiBatchPingDownload(tdf, ran, {
-        service,
-        // The existing API field carries the destination override for OM.
-        source_ip: address,
-        vpn,
-        format,
-      })
-      if (request !== revision.current) return
-      downloadHuaweiBlob(output.blob, output.name)
-      setStatus(`Unduhan ${output.name} dimulai.`)
+      if (isOm) {
+        const preview = await api.huaweiOmPingScript(tdf, address)
+        if (request !== revision.current) return
+        setOmScript(preview)
+        setStatus('Skrip Ping OM siap disalin.')
+      } else {
+        const output = await api.huaweiBatchPingDownload(tdf, ran, {
+          service,
+          source_ip: address,
+          vpn: settings[service].vpn.trim(),
+          format: 'xlsx',
+        })
+        if (request !== revision.current) return
+        downloadHuaweiBlob(output.blob, output.name)
+        setStatus(`Unduhan ${output.name} dimulai.`)
+      }
       onActivity(`Membuat batch ping ${service.toUpperCase()}`)
     } catch (caught) {
       if (request !== revision.current) return
@@ -289,6 +349,7 @@ export default function HuaweiBatchPing({
               onClick={() => {
                 setRan(null)
                 setInspection(null)
+                setOmScript(null)
                 setError('')
                 setStatus('')
               }}
@@ -319,8 +380,7 @@ export default function HuaweiBatchPing({
               {inspection.node || 'Layanan batch ping'}
             </h2>
             <p className="text-xs leading-6 text-muted-foreground">
-              Masukkan hasil ping di kolom Result pada Excel untuk melihat status OK/NOK dan
-              persentase hasil.
+              Untuk S1U dan GN, masukkan hasil ping di kolom Result pada Excel.
             </p>
             {inspection.ran_vpns.length > 0 && (
               <p className="text-xs leading-6 text-muted-foreground">
@@ -351,7 +411,7 @@ export default function HuaweiBatchPing({
                 <form
                   key={service}
                   aria-label={label}
-                  onSubmit={(event) => void download(event, service)}
+                  onSubmit={(event) => void prepare(event, service)}
                   className="min-w-0 rounded-[28px] border border-border bg-surface p-5"
                 >
                   <fieldset
@@ -370,13 +430,6 @@ export default function HuaweiBatchPing({
                     </p>
                     {canExport && (
                       <>
-                        {isOm && (
-                          <p className="text-xs leading-5 text-muted-foreground">
-                            Hubungkan PC ke VPN, lalu jalankan perintah <code>ping</code> dari
-                            berkas di CMD atau PowerShell. Isi <code>NA</code> di kolom Result untuk
-                            IP yang belum terpakai agar dikecualikan dari persentase OK/NOK.
-                          </p>
-                        )}
                         <BatchPingTextField
                           label={`IP ${addressRole} (IPv4)`}
                           value={settings[service].address}
@@ -394,28 +447,18 @@ export default function HuaweiBatchPing({
                             onChange={(vpn) => update(service, { vpn })}
                           />
                         )}
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            type="submit"
-                            size="sm"
-                            value="xlsx"
-                            aria-label={`Unduh Excel ${label}`}
-                          >
+                        <Button
+                          type="submit"
+                          size="sm"
+                          aria-label={isOm ? undefined : `Unduh Excel ${label}`}
+                        >
+                          {isOm ? (
+                            <Terminal size={16} aria-hidden />
+                          ) : (
                             <DownloadSimple size={16} aria-hidden />
-                            Unduh Excel
-                          </Button>
-                          {isOm && (
-                            <Button
-                              type="submit"
-                              size="sm"
-                              value="txt"
-                              variant="secondary"
-                              aria-label="Unduh TXT OM"
-                            >
-                              Unduh TXT
-                            </Button>
                           )}
-                        </div>
+                          {isOm ? 'Tampilkan skrip OM' : 'Unduh Excel'}
+                        </Button>
                       </>
                     )}
                   </fieldset>
@@ -423,8 +466,10 @@ export default function HuaweiBatchPing({
               )
             })}
           </div>
+          {omScript && <OmScriptPreview {...omScript} />}
         </section>
       )}
+      <HuaweiOmPingResults onActivity={onActivity} />
     </div>
   )
 }

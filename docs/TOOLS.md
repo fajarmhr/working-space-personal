@@ -25,7 +25,7 @@ Semua 18 tools personal berjalan lokal. Huawei workspace opsional menyediakan ge
 | LLD Script Builder | XLSX ke dua script initial UPF | Huawei workspace opsional; maksimal 10 MB, dua sheet sesuai template. Nama interface manual, ekspor TXT/INI/ZIP, preview empat tahap dan kebutuhan baseline/cleanup yang belum lengkap. |
 | TDF dari LLD | LLD XLSX ke TDF UPF | Isi Local NE, Location, dan Local Operator atau pakai nilai bawaan. Ekspor XLSX dengan sheet IP Pool kosong bernama sesuai Local NE. |
 | Initial Config dari LLD | LLD XLSX ke konfigurasi awal UPF | Atur hostname dan pilihan interface, tinjau MML, lalu unduh sebagai TXT, INI, CONF, atau CFG. |
-| Batch Ping | NGPING S1U/GN dan ping Windows OM | Ekspor satu XLSX per layanan. OM juga mendukung TXT. |
+| Batch Ping | NGPING S1U/GN dan ping Windows OM | Unduh XLSX S1U/GN, atau salin skrip OM dan tinjau log untuk mengekspor hasil XLSX. |
 | KPI Reporting Studio | Draft pipeline monitoring U2020 | Belum aktif; simpan draft sumber KPI, schedule, email/Telegram per profil, referensi secret, dan checklist integrasi. Tidak melakukan login, render grafik, menjadwalkan, atau mengirim pesan. |
 
 ## Batch Ping Huawei
@@ -34,13 +34,15 @@ Unggah TDF XLSX dan, untuk S1U, daftar IPv4 RAN dalam TXT, CSV, atau XLSX. Ukura
 
 - **S1U** memasangkan setiap IPv4 sumber di `Local Service IP` dengan setiap tujuan dari daftar RAN. Setiap perintah memakai dua paket.
 - **GN** memasangkan setiap IPv4 sumber di `Local Service IP` dengan setiap `Destination IP` dari bagian Gn di sheet `TDF`.
-- **OM** membuat satu perintah `ping <IPv4>` untuk setiap host unik dari CIDR dan setiap IP tunggal di `Local Service IP` pada bagian OM. CIDR `/30` dan prefix yang lebih pendek mengecualikan alamat network dan broadcast. CIDR `/31` mencakup dua alamat dan `/32` satu alamat. Entri berupa rentang awal–akhir dilewati. Hubungkan komputer ke VPN, lalu jalankan perintah di CMD atau PowerShell. Isi satu IP tujuan manual untuk menguji alamat tertentu.
+- **OM** menampilkan satu perintah `ping <IPv4>` untuk setiap host unik dari CIDR dan setiap IP tunggal di `Local Service IP` pada bagian OM. CIDR `/30` dan prefix yang lebih pendek mengecualikan alamat network dan broadcast. CIDR `/31` mencakup dua alamat dan `/32` satu alamat. Entri berupa rentang awal–akhir dilewati. Isi satu IP tujuan manual untuk menguji alamat tertentu, atau biarkan kosong untuk memakai semua target TDF.
 
 VPN bawaan S1U dan GN diambil dari `Datacom VRF Name` di kolom I sheet `TDF` untuk tiap layanan. Isi VPN manual jika diperlukan. S1U memakai VPN per tujuan jika daftar RAN menyediakannya. Isi satu IP sumber manual untuk membatasi ekspor ke IP tersebut.
 
-Unduh XLSX terpisah untuk tiap layanan atau TXT untuk OM. Satu ekspor memuat hingga 10.000 perintah. Masukkan `OK`, `NOK`, atau hasil ping di kolom **Result**, misalnya `0.00% packet loss` untuk NGPING atau `(0% loss)` untuk Windows. Filter **Status** menampilkan OK untuk 0% loss dan NOK untuk loss di atas 0%. Persentase memakai jumlah hasil OK dan NOK sebagai penyebut. Sel kosong atau hasil yang belum dikenali dihitung sebagai Pending.
+Unduh XLSX terpisah untuk S1U dan GN. Masukkan `OK`, `NOK`, atau hasil ping seperti `0.00% packet loss` di kolom **Result**. Filter **Status** menampilkan OK untuk 0% loss dan NOK untuk loss di atas 0%. Persentase memakai jumlah hasil OK dan NOK sebagai penyebut. Sel kosong atau hasil yang belum dikenali dihitung sebagai Pending.
 
-Pada XLSX OM, isi `NA` di kolom **Result** untuk IP yang belum terpakai. Gunakan filter **Status** untuk menyembunyikan baris NA. Ringkasan menghitung jumlah NA tanpa memasukkannya ke persentase OK/NOK.
+Untuk OM, salin skrip dari layar, jalankan sendiri di CMD atau PowerShell, lalu simpan dan unggah log terminal dalam format teks. TDF hanya diperlukan untuk membuat skrip. Pembaca log mengenali ringkasan ping Windows dan format Unix yang setara. Jika alamat yang sama muncul beberapa kali, hasil lengkap terakhir dipakai. Satu skrip atau log memuat hingga 10.000 IP dan ukuran log maksimal 10 MB.
+
+Di web, gunakan filter IP atau status. Loss di bawah 100% berstatus `OK` dengan angka loss tetap terlihat. Loss 100% berstatus `NOK` dan bisa dicentang sebagai `NA` untuk IP yang belum terpakai. Ekspor XLSX memuat seluruh hasil log dan pilihan NA, termasuk baris yang tersembunyi oleh filter web. Persentase OK/NOK mengecualikan NA.
 
 ## Pencarian global
 

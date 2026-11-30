@@ -137,7 +137,7 @@ TOOLS = (
     },
     {
         "id": "huawei-batch-ping", "title": "Batch Ping",
-        "description": "Buat NGPING untuk S1U dan GN, serta ping Windows untuk OM.",
+        "description": "Buat NGPING untuk S1U dan GN, salin skrip Ping OM, dan tinjau log hasil.",
         "category": "developer", "execution": "hybrid",
     },
     {

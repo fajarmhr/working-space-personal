@@ -21,3 +21,18 @@ export interface HuaweiBatchPingOptions {
   vpn: string
   format: 'xlsx' | 'txt'
 }
+
+export interface HuaweiOmPingScript {
+  node: string
+  script: string
+  target_count: number
+}
+
+export interface HuaweiOmPingResult {
+  destination_ip: string
+  loss_percent: number
+  result: string
+  sent: number | null
+  received: number | null
+  lost: number | null
+}

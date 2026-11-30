@@ -16,8 +16,8 @@ BASE_ROW = {
 }
 
 
-def workbook_parts(kind, rows):
-    with ZipFile(BytesIO(write_ping_xlsx(kind, rows))) as workbook:
+def workbook_parts(kind, rows, *, reviewed=False):
+    with ZipFile(BytesIO(write_ping_xlsx(kind, rows, reviewed=reviewed))) as workbook:
         book = ET.fromstring(workbook.read("xl/workbook.xml"))
         sheet = ET.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
         styles = ET.fromstring(workbook.read("xl/styles.xml"))
@@ -75,6 +75,36 @@ class HuaweiPingWorkbookTests(unittest.TestCase):
         self.assertIn("I2/SUM($I$2:$I$3)", cells["J2"].findtext("{*}f"))
         self.assertIn("I3/SUM($I$2:$I$3)", cells["J3"].findtext("{*}f"))
         self.assertNotIn("J4", cells)
+
+    def test_reviewed_om_workbook_keeps_status_and_numeric_loss_separate(self):
+        row = {**BASE_ROW, "source_ip": "PC Windows", "vpn": "", "command": "ping 198.51.100.20"}
+        _, sheet, styles = workbook_parts("om", [
+            {**row, "result": "Packets: Sent = 4, Received = 3, Lost = 1 (25% loss)",
+             "status": "OK", "loss_percent": 25},
+            {**row, "result": "4 packets transmitted, 0 received, 100% packet loss",
+             "status": "NOK", "loss_percent": 100},
+            {**row, "result": "100% pérdida", "status": "NA", "loss_percent": 100},
+        ], reviewed=True)
+        cells = {cell.get("r"): cell for cell in sheet.findall(".//{*}c")}
+        self.assertEqual(sheet.find("{*}autoFilter").get("ref"), "A1:G4")
+        self.assertEqual(cells["G1"].findtext("{*}is/{*}t"), "Packet loss")
+        self.assertEqual(cells["E4"].findtext("{*}is/{*}t"), "100% pérdida")
+        for index, status, loss in ((2, "OK", 0.25), (3, "NOK", 1.0), (4, "NA", 1.0)):
+            status_cell = cells[f"F{index}"]
+            loss_cell = cells[f"G{index}"]
+            self.assertEqual(status_cell.findtext("{*}is/{*}t"), status)
+            self.assertIsNone(status_cell.find("{*}f"))
+            self.assertEqual(loss_cell.get("t"), "n")
+            self.assertEqual(float(loss_cell.findtext("{*}v")), loss)
+            self.assertEqual(styles.find("{*}cellXfs")[int(loss_cell.get("s"))].get("numFmtId"), "10")
+        for address, value in {"I2": "1", "I3": "1", "I4": "1", "I5": "0", "J2": "0.5", "J3": "0.5"}.items():
+            self.assertEqual(cells[address].findtext("{*}v"), value)
+        self.assertIn("SUM($I$2:$I$3)", cells["J2"].findtext("{*}f"))
+
+    def test_reviewed_om_rejects_status_inconsistent_with_loss(self):
+        for status, loss in (("NA", 25), ("NOK", 0), ("OK", 100)):
+            with self.subTest(status=status, loss=loss), self.assertRaisesRegex(ValueError, "packet loss"):
+                write_ping_xlsx("om", [{**BASE_ROW, "status": status, "loss_percent": loss}], reviewed=True)
 
     def test_recognizes_only_valid_results_and_maintains_summary_formulas(self):
         samples = [

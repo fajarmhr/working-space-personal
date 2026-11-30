@@ -4,6 +4,7 @@ from ipaddress import IPv4Address, IPv4Network
 import re
 
 from workspace.huawei_lld import token
+from workspace.huawei_om_ping_logs import parse_om_ping_log
 from workspace.huawei_ping_inputs import read_ping_tdf, read_ran_destinations
 from workspace.huawei_ping_xlsx import write_ping_xlsx
 
@@ -112,6 +113,44 @@ def _windows_destinations(networks: list[IPv4Network], options: dict) -> list[st
     if _om_host_count(ranges) > MAX_COMMANDS:
         raise ValueError(f"{COMMAND_LIMIT_MESSAGE} Kurangi CIDR atau isi satu IP tujuan OM.")
     return _om_addresses(ranges)
+
+
+def preview_om_script(tdf: bytes, options: dict) -> dict:
+    design = read_ping_tdf(tdf)
+    targets = _windows_destinations(design["om_networks"], options)
+    commands = [_command("om", WINDOWS_SOURCE, target, "") for target in targets]
+    return {"node": design["node"], "script": "\r\n".join(commands) + "\r\n", "target_count": len(targets)}
+
+
+def inspect_om_results(log: bytes) -> dict:
+    return {
+        "rows": [{"destination_ip": address, **result} for address, result in parse_om_ping_log(log).items()],
+    }
+
+
+def export_om_results(log: bytes, options: dict) -> bytes:
+    results = parse_om_ping_log(log)
+    na_ips = options.get("na_ips", [])
+    if not isinstance(na_ips, list) or len(na_ips) > MAX_COMMANDS:
+        raise ValueError("Pilihan NA harus berupa daftar IP tujuan yang valid.")
+    if any(not isinstance(address, str) or address not in results or results[address]["loss_percent"] != 100
+           for address in na_ips):
+        raise ValueError("Status NA hanya tersedia untuk IP tujuan dengan 100% packet loss di log.")
+    na_targets = set(na_ips)
+    rows = []
+    for address, result in results.items():
+        status = "OK"
+        if result["loss_percent"] == 100:
+            status = "NA" if address in na_targets else "NOK"
+        rows.append({
+            **result,
+            "source_ip": WINDOWS_SOURCE,
+            "destination_ip": address,
+            "vpn": "",
+            "command": _command("om", WINDOWS_SOURCE, address, ""),
+            "status": status,
+        })
+    return write_ping_xlsx("om", rows, reviewed=True)
 
 
 def _ngping_settings(kind: str, profile: dict, ran_destinations: list[dict], options: dict):

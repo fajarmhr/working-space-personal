@@ -19,9 +19,13 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def _upload(file: UploadedFile, subject: str = "LLD") -> bytes:
+def _require_huawei() -> None:
     if not services.preferences().huawei_enabled:
         raise HttpError(403, "Aktifkan Huawei workspace di Pengaturan terlebih dahulu.")
+
+
+def _upload(file: UploadedFile, subject: str = "LLD") -> bytes:
+    _require_huawei()
     if not file.name or not file.name.lower().endswith(".xlsx"):
         raise HttpError(422, f"Pilih {subject} dalam format .xlsx.")
     return _file_bytes(file, subject)
@@ -36,8 +40,8 @@ def _file_bytes(file: UploadedFile, subject: str) -> bytes:
     return data
 
 
-def _options(value: str) -> dict:
-    if len(value) > 16_384:
+def _options(value: str, *, max_length: int = 16_384) -> dict:
+    if len(value) > max_length:
         raise HttpError(422, "Parameter generator terlalu besar.")
     try:
         result = json.loads(value)
@@ -195,4 +199,39 @@ def download_batch_ping(
         content,
         content_type=XLSX_CONTENT_TYPE if name.endswith(".xlsx") else "text/plain; charset=utf-8",
         headers={"X-Ruang-Filename": quote(name, safe="")},
+    )
+
+
+@router.post("/batch-ping/om/script")
+def preview_om_script(request, tdf: File[UploadedFile], options: Form[str]):
+    data = _upload(tdf, "TDF")
+    try:
+        return huawei_batch_ping.preview_om_script(data, _options(options))
+    except ValueError as error:
+        raise HttpError(422, str(error)) from error
+
+
+@router.post("/batch-ping/om/results")
+def inspect_om_results(request, log: File[UploadedFile]):
+    _require_huawei()
+    data = _file_bytes(log, "log Ping OM")
+    try:
+        return huawei_batch_ping.inspect_om_results(data)
+    except ValueError as error:
+        raise HttpError(422, str(error)) from error
+
+
+@router.post("/batch-ping/om/results/download")
+def download_om_results(request, log: File[UploadedFile], options: Form[str]):
+    _require_huawei()
+    data = _file_bytes(log, "log Ping OM")
+    try:
+        settings = _options(options, max_length=huawei_batch_ping.MAX_COMMANDS * 20 + 32)
+        workbook = huawei_batch_ping.export_om_results(data, settings)
+    except ValueError as error:
+        raise HttpError(422, str(error)) from error
+    return HttpResponse(
+        workbook,
+        content_type=XLSX_CONTENT_TYPE,
+        headers={"X-Ruang-Filename": "Ping_OM_Result.xlsx"},
     )

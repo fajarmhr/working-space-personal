@@ -69,7 +69,23 @@ def _result_formulas(row: ET.Element, index: int, raw: str, windows: bool, statu
     return status
 
 
-def _worksheet(kind: str, rows: list[dict]) -> ET.Element:
+def _reviewed_result(row: ET.Element, index: int, item: dict) -> str:
+    loss = item.get("loss_percent")
+    status = item.get("status", "")
+    if loss is None:
+        if status != "":
+            raise ValueError("Status hasil ping OM memerlukan packet loss.")
+        return ""
+    if type(loss) not in (int, float) or not 0 <= loss <= 100:
+        raise ValueError("Packet loss ping OM harus 0–100%.")
+    if status not in (("NOK", "NA") if loss == 100 else ("OK",)):
+        raise ValueError("Status hasil ping OM tidak sesuai dengan packet loss.")
+    inline_cell(row, f"F{index}", status, 4)
+    _add(_add(row, "c", r=f"G{index}", s=5, t="n"), "v").text = str(loss / 100)
+    return status
+
+
+def _worksheet(kind: str, rows: list[dict], reviewed: bool) -> ET.Element:
     windows = kind == "om"
     manual_statuses = ("OK", "NOK", "NA") if windows else ("OK", "NOK")
     sheet = ET.Element("worksheet", xmlns=MAIN)
@@ -79,15 +95,25 @@ def _worksheet(kind: str, rows: list[dict]) -> ET.Element:
     _add(sheet, "sheetFormatPr", defaultRowHeight=30)
     columns = _add(sheet, "cols")
     widths = (*WIDTHS[:3], 28, *WIDTHS[4:]) if windows else WIDTHS
+    if reviewed:
+        widths = (*widths[:4], 46, widths[5], 17, *widths[7:])
     for index, width in enumerate(widths, start=1):
         _add(columns, "col", min=index, max=index, width=width, customWidth=1,
              **({"hidden": 1} if windows and index == 3 else {}))
-    # Keep calculated normalization visible through Excel's Unhide command.
-    _add(columns, "col", min=11, max=12, width=16, customWidth=1, hidden=1)
+    if not reviewed:
+        # Keep calculated normalization visible through Excel's Unhide command.
+        _add(columns, "col", min=11, max=12, width=16, customWidth=1, hidden=1)
     body = _add(sheet, "sheetData")
     header = _add(body, "row", r=1, ht=23, customHeight=1)
     headings = ("Source", *HEADERS[1:]) if windows else HEADERS
-    for column, text in zip("ABCDEFHIJKL", (*headings, "Result", "Count", "Percentage", "Normalized result", "Packet loss"), strict=True):
+    summary_headings = ("Result", "Count", "Percentage")
+    if reviewed:
+        header_columns = "ABCDEFGHIJ"
+        headings = (*headings, "Packet loss", *summary_headings)
+    else:
+        header_columns = "ABCDEFHIJKL"
+        headings = (*headings, *summary_headings, "Normalized result", "Packet loss")
+    for column, text in zip(header_columns, headings, strict=True):
         inline_cell(header, f"{column}1", text, 1)
 
     statuses: Counter[str] = Counter()
@@ -105,7 +131,11 @@ def _worksheet(kind: str, rows: list[dict]) -> ET.Element:
             if not isinstance(raw, str):
                 raise ValueError("Hasil ping harus berupa teks.")
             inline_cell(row, f"E{index}", raw, 3)
-            statuses[_result_formulas(row, index, raw, windows, manual_statuses)] += 1
+            if reviewed:
+                status = _reviewed_result(row, index, item)
+            else:
+                status = _result_formulas(row, index, raw, windows, manual_statuses)
+            statuses[status] += 1
 
     completed = statuses["OK"] + statuses["NOK"]
     for index, status in enumerate((*manual_statuses, "Pending"), start=2):
@@ -122,7 +152,8 @@ def _worksheet(kind: str, rows: list[dict]) -> ET.Element:
         # The OOXML cell sequence follows column order.
         row[:] = sorted(row, key=lambda cell: cell.get("r")[0])
 
-    _add(sheet, "autoFilter", ref=f"A1:F{last_row}")
+    last_column = "G" if reviewed else "F"
+    _add(sheet, "autoFilter", ref=f"A1:{last_column}{last_row}")
     conditional = _add(sheet, "conditionalFormatting", sqref=f"F2:F{last_row}")
     for index, status in enumerate(("OK", "NOK")):
         rule = _add(conditional, "cfRule", type="cellIs", operator="equal", dxfId=index, priority=index + 1)
@@ -170,9 +201,11 @@ def _styles() -> ET.Element:
     return styles
 
 
-def write_ping_xlsx(kind: str, rows: list[dict]) -> bytes:
+def write_ping_xlsx(kind: str, rows: list[dict], *, reviewed: bool = False) -> bytes:
     if not isinstance(kind, str) or kind not in SHEET_NAMES:
         raise ValueError("Pilih interface ping S1U, GN, atau OM.")
     if not rows or len(rows) > 1_048_575:
         raise ValueError("Jumlah baris hasil ping harus 1–1.048.575.")
-    return write_workbook([(SHEET_NAMES[kind], _worksheet(kind, rows))], _styles(), recalculate=True)
+    if reviewed and kind != "om":
+        raise ValueError("Ekspor hasil log ping hanya tersedia untuk OM.")
+    return write_workbook([(SHEET_NAMES[kind], _worksheet(kind, rows, reviewed))], _styles(), recalculate=True)
