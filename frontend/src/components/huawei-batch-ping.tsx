@@ -73,7 +73,7 @@ function BatchPingTextField({
   suggestions,
   onChange,
   help,
-  required = true,
+  required,
 }: {
   label: string
   value: string
@@ -183,8 +183,7 @@ export default function HuaweiBatchPing({
       if (request !== revision.current) return
 
       function detected(service: Service): Settings {
-        const { source_ips, vpn } = report.services[service]
-        return { address: service === 'om' ? '' : (source_ips[0] ?? ''), vpn }
+        return { address: '', vpn: report.services[service].vpn }
       }
 
       setInspection(report)
@@ -218,13 +217,9 @@ export default function HuaweiBatchPing({
     const isOm = service === 'om'
     const address = settings[service].address.trim()
     const vpn = isOm ? '' : settings[service].vpn.trim()
-    const hasOmTargets = isOm && inspection.services.om.source_ips.length > 0
-    if (!address && !hasOmTargets) {
+    const hasTdfAddresses = inspection.services[service].source_ips.length > 0
+    if (!address && !hasTdfAddresses) {
       setError(isOm ? 'Isi IP tujuan OM.' : `Isi IP sumber ${service.toUpperCase()}.`)
-      return
-    }
-    if (!isOm && !vpn) {
-      setError(`Isi nama VPN ${service.toUpperCase()}.`)
       return
     }
 
@@ -337,15 +332,14 @@ export default function HuaweiBatchPing({
             {services.map((service) => {
               const label = service.toUpperCase()
               const isOm = service === 'om'
-              const { source_ips, source_subnets, vpn_suggestions, destination_count } =
+              const { source_ips, vpn_suggestions, destination_count } =
                 inspection.services[service]
-              const hasOmTargets = isOm && source_ips.length > 0
+              const hasTdfAddresses = source_ips.length > 0
               const canExport = isOm || destination_count > 0
-              const addressHelp = hasOmTargets
-                ? 'Kosongkan untuk memakai semua IP dari kolom Local Service IP. Pilih atau ketik satu IP untuk menggantinya.'
-                : source_subnets.length
-                  ? `Subnet di TDF · ${source_subnets.join(' · ')}`
-                  : undefined
+              const addressRole = isOm ? 'tujuan' : 'sumber'
+              const addressHelp = hasTdfAddresses
+                ? `Kosongkan untuk memakai semua IP ${addressRole} dari kolom Local Service IP (${source_ips.length} IP). Pilih atau ketik satu IP untuk membatasi hasil.`
+                : `Masukkan satu IP ${addressRole} IPv4.`
               const suggestions =
                 service === 's1u'
                   ? [...new Set([...vpn_suggestions, ...inspection.ran_vpns])]
@@ -380,10 +374,10 @@ export default function HuaweiBatchPing({
                           </p>
                         )}
                         <BatchPingTextField
-                          label={isOm ? 'IP tujuan (IPv4)' : 'IP sumber (IPv4)'}
+                          label={`IP ${addressRole} (IPv4)`}
                           value={settings[service].address}
                           suggestions={source_ips}
-                          required={!hasOmTargets}
+                          required={!hasTdfAddresses}
                           help={addressHelp}
                           onChange={(address) => update(service, { address })}
                         />
@@ -392,7 +386,7 @@ export default function HuaweiBatchPing({
                             label="VPN"
                             value={settings[service].vpn}
                             suggestions={suggestions}
-                            help="Isi nama VPN pada perangkat. VRF Datacom dari TDF tersedia sebagai referensi."
+                            help="VPN bawaan mengikuti Datacom VRF Name di kolom I TDF. Isi atau ubah jika perlu."
                             onChange={(vpn) => update(service, { vpn })}
                           />
                         )}

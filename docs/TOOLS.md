@@ -32,11 +32,13 @@ Semua 18 tools personal berjalan lokal. Huawei workspace opsional menyediakan ge
 
 Unggah TDF XLSX dan, untuk S1U, daftar IPv4 RAN dalam TXT, CSV, atau XLSX. Ukuran maksimal masing-masing berkas 10 MB. TXT menerima satu IP per baris. CSV atau XLSX menerima satu kolom IPv4 atau tabel dengan header seperti `IP RAN` dan kolom opsional `VPN` untuk menentukan VPN per tujuan.
 
-- **S1U** memakai IP sumber pertama dari baris S1U di sheet `TDF` dan tujuan dari daftar RAN. Default VPN `VRF_S1` berlaku pada tujuan tanpa VPN. Setiap perintah memakai dua paket sesuai contoh Batam.
-- **GN** memakai IP sumber pertama dan semua tujuan dari bagian Gn di sheet `TDF`. Default VPN mengikuti contoh `VRF_Gn`.
+- **S1U** memasangkan setiap IPv4 sumber di `Local Service IP` dengan setiap tujuan dari daftar RAN. Setiap perintah memakai dua paket.
+- **GN** memasangkan setiap IPv4 sumber di `Local Service IP` dengan setiap `Destination IP` dari bagian Gn di sheet `TDF`.
 - **OM** membuat satu perintah `ping <IPv4>` per IP di `Local Service IP` pada bagian OM. Untuk CIDR, alat mengambil IP sebelum slash. Entri berupa rentang awal–akhir dilewati. Hubungkan komputer ke VPN, lalu jalankan perintah di CMD atau PowerShell. Isi satu IP tujuan manual untuk menguji alamat tertentu.
 
-IP sumber dan VPN S1U/GN dapat diubah. Unduh XLSX terpisah untuk tiap layanan atau TXT untuk OM. Satu ekspor memuat hingga 10.000 perintah. Masukkan `OK`, `NOK`, atau hasil ping di kolom **Result**, misalnya `0.00% packet loss` untuk NGPING atau `(0% loss)` untuk Windows. Filter **Status** menampilkan OK untuk 0% loss dan NOK untuk loss di atas 0%. Persentase memakai jumlah hasil OK dan NOK sebagai penyebut. Sel kosong atau hasil yang belum dikenali dihitung sebagai Pending.
+VPN bawaan S1U dan GN diambil dari `Datacom VRF Name` di kolom I sheet `TDF` untuk tiap layanan. Isi VPN manual jika diperlukan. S1U memakai VPN per tujuan jika daftar RAN menyediakannya. Isi satu IP sumber manual untuk membatasi ekspor ke IP tersebut.
+
+Unduh XLSX terpisah untuk tiap layanan atau TXT untuk OM. Satu ekspor memuat hingga 10.000 perintah. Masukkan `OK`, `NOK`, atau hasil ping di kolom **Result**, misalnya `0.00% packet loss` untuk NGPING atau `(0% loss)` untuk Windows. Filter **Status** menampilkan OK untuk 0% loss dan NOK untuk loss di atas 0%. Persentase memakai jumlah hasil OK dan NOK sebagai penyebut. Sel kosong atau hasil yang belum dikenali dihitung sebagai Pending.
 
 ## Pencarian global
 

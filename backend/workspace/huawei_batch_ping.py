@@ -9,7 +9,6 @@ from workspace.huawei_ping_xlsx import write_ping_xlsx
 
 
 SERVICE_LABELS = {"s1u": "S1U", "gn": "GN", "om": "OM"}
-DEFAULT_VPNS = {"s1u": "VRF_S1", "gn": "VRF_Gn"}
 WINDOWS_SOURCE = "PC Windows"
 
 
@@ -28,13 +27,12 @@ def inspect_batch_ping(tdf: bytes, ran: bytes | None, ran_name: str = "") -> dic
     }
     services = {}
     for kind, profile in design["profiles"].items():
-        vpn = DEFAULT_VPNS.get(kind, "")
-        suggestions = list(dict.fromkeys(filter(None, (vpn, profile["datacom_vrf"]))))
+        vpn = profile["datacom_vrf"]
         services[kind] = {
             "source_ips": profile["sources"],
             "source_subnets": profile["subnets"],
             "vpn": vpn,
-            "vpn_suggestions": suggestions,
+            "vpn_suggestions": [vpn] if vpn else [],
             "destination_count": destination_counts[kind],
         }
     return {
@@ -95,13 +93,20 @@ def _ngping_settings(kind: str, profile: dict, ran_destinations: list[dict], opt
             raise ValueError("Unggah daftar IP RAN untuk membuat Ping S1U.")
         raise ValueError(f"Isi Destination IP layanan {label} di sheet TDF.")
 
-    default_source = next(iter(profile["sources"]), "")
-    source = _source_ip(_setting(options, "source_ip", default_source, "IP source"), label)
-    vpn = token(_setting(options, "vpn", DEFAULT_VPNS[kind], "VPN name"), f"VPN name {label}")
-    pairs = dict.fromkeys(
-        (target["address"], token(target["vpn"] or vpn, f"VPN name {label}")) for target in targets
-    )
-    return source, pairs
+    source_override = _setting(options, "source_ip", "", "IP source")
+    sources = [source_override] if source_override else profile["sources"]
+    if not sources:
+        raise ValueError(f"Isi IPv4 source {label} atau lengkapi Local Service IP di sheet TDF.")
+    sources = [_source_ip(source, label) for source in sources]
+
+    vpn = _setting(options, "vpn", profile["datacom_vrf"], "VPN name")
+    if vpn:
+        token(vpn, f"VPN name {label}")
+    elif any(not target["vpn"] for target in targets):
+        raise ValueError(f"Isi VPN {label} atau lengkapi Datacom VRF Name di kolom I sheet TDF.")
+
+    pairs = dict.fromkeys((target["address"], target["vpn"] or vpn) for target in targets)
+    return sources, pairs
 
 
 def export_batch_ping(tdf: bytes, ran: bytes | None, ran_name: str, options: dict) -> tuple[str, bytes]:
@@ -115,12 +120,12 @@ def export_batch_ping(tdf: bytes, ran: bytes | None, ran_name: str, options: dic
     design, ran_destinations = _read_inputs(tdf, None if kind == "om" else ran, ran_name)
     profile = design["profiles"][kind]
     if kind == "om":
-        source = WINDOWS_SOURCE
+        sources = [WINDOWS_SOURCE]
         pairs = [(address, "") for address in _windows_destinations(profile["sources"], options)]
     else:
-        source, pairs = _ngping_settings(kind, profile, ran_destinations, options)
-    if len(pairs) > 10_000:
-        raise ValueError("Satu berkas Batch Ping maksimal 10.000 perintah. Kurangi daftar IP tujuan.")
+        sources, pairs = _ngping_settings(kind, profile, ran_destinations, options)
+    if len(sources) * len(pairs) > 10_000:
+        raise ValueError("Satu berkas Batch Ping maksimal 10.000 perintah. Kurangi jumlah IP sumber atau tujuan.")
     rows = [
         {
             "source_ip": source,
@@ -128,6 +133,7 @@ def export_batch_ping(tdf: bytes, ran: bytes | None, ran_name: str, options: dic
             "vpn": vpn,
             "command": _command(kind, source, destination, vpn),
         }
+        for source in sources
         for destination, vpn in pairs
     ]
 
