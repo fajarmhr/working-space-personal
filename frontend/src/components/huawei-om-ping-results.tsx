@@ -8,7 +8,7 @@ import { Button } from './ui/button'
 type PingStatus = 'OK' | 'NOK' | 'NA'
 type StatusFilter = PingStatus | 'all'
 
-const pageSize = 50
+const pageSizes = [25, 50, 75]
 const maxLogBytes = 10 * 1024 * 1024
 const integerFormat = new Intl.NumberFormat('id-ID')
 const percentFormat = new Intl.NumberFormat('id-ID', { style: 'percent', maximumFractionDigits: 2 })
@@ -37,6 +37,7 @@ export function HuaweiOmPingResults({ onActivity }: { onActivity: (action: strin
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(50)
   const [working, setWorking] = useState<'read' | 'download' | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -113,11 +114,13 @@ export function HuaweiOmPingResults({ onActivity }: { onActivity: (action: strin
     }
   }
 
-  function markNa(ip: string, checked: boolean) {
+  function markNa(ips: string[], checked: boolean) {
     setNaIps((current) => {
       const next = new Set(current)
-      if (checked) next.add(ip)
-      else next.delete(ip)
+      for (const ip of ips) {
+        if (checked) next.add(ip)
+        else next.delete(ip)
+      }
       return next
     })
   }
@@ -140,6 +143,10 @@ export function HuaweiOmPingResults({ onActivity }: { onActivity: (action: strin
   const visiblePage = Math.min(page, pageCount)
   const firstRow = (visiblePage - 1) * pageSize
   const visible = filtered.slice(firstRow, firstRow + pageSize)
+  const eligibleIps = visible
+    .filter((row) => row.loss_percent === 100)
+    .map((row) => row.destination_ip)
+  const markedCount = eligibleIps.filter((ip) => naIps.has(ip)).length
 
   return (
     <section
@@ -209,7 +216,8 @@ export function HuaweiOmPingResults({ onActivity }: { onActivity: (action: strin
           </dl>
           <p id={`${id}-na-help`} className="text-xs leading-5 text-muted-foreground">
             Loss di bawah 100% berstatus OK. Untuk loss 100%, status awalnya NOK. Centang NA jika
-            IP belum terpakai untuk mengecualikannya dari persentase OK/NOK.
+            IP belum terpakai untuk mengecualikannya dari persentase OK/NOK. Centang kolom NA
+            untuk menandai sekaligus semua IP dengan loss 100% di halaman ini.
           </p>
           <div className="flex flex-wrap items-end gap-3">
             <div className="grid min-w-36 flex-1 gap-2 sm:max-w-xs">
@@ -226,6 +234,24 @@ export function HuaweiOmPingResults({ onActivity }: { onActivity: (action: strin
                   setPage(1)
                 }}
               />
+            </div>
+            <div className="grid gap-2">
+              <label htmlFor={`${id}-page-size`} className="field-label">
+                Baris per halaman
+              </label>
+              <select
+                id={`${id}-page-size`}
+                value={pageSize}
+                className="field"
+                onChange={(event) => {
+                  setPageSize(Number(event.currentTarget.value))
+                  setPage(1)
+                }}
+              >
+                {pageSizes.map((size) => (
+                  <option key={size} value={size}>{size}</option>
+                ))}
+              </select>
             </div>
             <div className="grid gap-2">
               <label htmlFor={`${id}-status`} className="field-label">
@@ -256,6 +282,9 @@ export function HuaweiOmPingResults({ onActivity }: { onActivity: (action: strin
               {working === 'download' ? 'Menyiapkan XLSX…' : 'Unduh semua hasil XLSX'}
             </Button>
           </div>
+          <p role="status" className="text-xs text-muted-foreground">
+            {`Menampilkan ${integerFormat.format(visible.length ? firstRow + 1 : 0)}–${integerFormat.format(firstRow + visible.length)} dari ${integerFormat.format(filtered.length)} hasil`}
+          </p>
           {visible.length ? (
             <div
               role="region"
@@ -276,7 +305,6 @@ export function HuaweiOmPingResults({ onActivity }: { onActivity: (action: strin
                       'Diterima',
                       'Hilang',
                       'Status',
-                      'Tandai NA',
                     ].map((label, index) => (
                       <th
                         key={label}
@@ -286,6 +314,24 @@ export function HuaweiOmPingResults({ onActivity }: { onActivity: (action: strin
                         {label}
                       </th>
                     ))}
+                    <th scope="col" className="px-3 py-3 font-medium">
+                      <label className="inline-flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={eligibleIps.length > 0 && markedCount === eligibleIps.length}
+                          ref={(input) => {
+                            if (input) {
+                              input.indeterminate = markedCount > 0 && markedCount < eligibleIps.length
+                            }
+                          }}
+                          disabled={working !== null || !eligibleIps.length}
+                          aria-describedby={`${id}-na-help`}
+                          onChange={(event) => markNa(eligibleIps, event.currentTarget.checked)}
+                          className="size-4 accent-primary"
+                        />
+                        NA halaman ini
+                      </label>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border bg-background">
@@ -316,7 +362,7 @@ export function HuaweiOmPingResults({ onActivity }: { onActivity: (action: strin
                               aria-label={`Tandai ${row.destination_ip} sebagai NA`}
                               aria-describedby={`${id}-na-help`}
                               onChange={(event) =>
-                                markNa(row.destination_ip, event.currentTarget.checked)
+                                markNa([row.destination_ip], event.currentTarget.checked)
                               }
                               className="size-4 accent-primary"
                             />
@@ -335,10 +381,6 @@ export function HuaweiOmPingResults({ onActivity }: { onActivity: (action: strin
           )}
           {pageCount > 1 && (
             <nav aria-label="Halaman hasil Ping OM" className="flex flex-wrap items-center gap-2">
-              <p className="mr-auto text-xs text-muted-foreground">
-                {integerFormat.format(firstRow + 1)}–{integerFormat.format(firstRow + visible.length)}{' '}
-                dari {integerFormat.format(filtered.length)} hasil
-              </p>
               <Button
                 variant="secondary"
                 size="sm"

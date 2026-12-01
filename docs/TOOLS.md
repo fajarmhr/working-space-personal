@@ -42,7 +42,7 @@ Unduh XLSX terpisah untuk S1U dan GN. Masukkan `OK`, `NOK`, atau hasil ping sepe
 
 Untuk OM, salin skrip dari layar, jalankan sendiri di CMD atau PowerShell, lalu simpan dan unggah log terminal dalam format teks. TDF hanya diperlukan untuk membuat skrip. Pembaca log mengenali ringkasan ping Windows dan format Unix yang setara. Jika alamat yang sama muncul beberapa kali, hasil lengkap terakhir dipakai. Satu skrip atau log memuat hingga 10.000 IP dan ukuran log maksimal 10 MB.
 
-Di web, gunakan filter IP atau status. Loss di bawah 100% berstatus `OK` dengan angka loss tetap terlihat. Loss 100% berstatus `NOK` dan bisa dicentang sebagai `NA` untuk IP yang belum terpakai. Ekspor XLSX memuat seluruh hasil log dan pilihan NA, termasuk baris yang tersembunyi oleh filter web. Persentase OK/NOK mengecualikan NA.
+Di web, gunakan filter IP atau status dan pilih 25, 50, atau 75 baris per halaman. Loss di bawah 100% berstatus `OK` dengan angka loss tetap terlihat. Loss 100% berstatus `NOK` dan bisa dicentang sebagai `NA` untuk IP yang belum terpakai. Centang atau kosongkan **NA halaman ini** untuk mengubah semua baris dengan loss 100% di halaman yang tampil. Ekspor XLSX memuat seluruh hasil log dan pilihan NA, termasuk baris yang tersembunyi oleh filter web. Persentase OK/NOK mengecualikan NA.
 
 ## Pencarian global
 
